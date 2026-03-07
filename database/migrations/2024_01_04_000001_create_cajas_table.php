@@ -1,0 +1,28 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('cajas', function (Blueprint $table) {
+            $table->id();
+            $table->string('nombre');
+            $table->foreignId('usuario_id')->nullable()->constrained('users');
+            $table->enum('estado', ['abierta','cerrada'])->default('cerrada');
+            $table->timestamp('abierta_at')->nullable();
+            $table->timestamp('cerrada_at')->nullable();
+            $table->decimal('saldo_actual',12,2)->default(0);            $table->timestamps();
+
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('cajas');
+    }
+};
+
