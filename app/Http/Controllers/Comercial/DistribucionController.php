@@ -37,7 +37,7 @@ class DistribucionController extends Controller
                 return [
                     'producto_id' => (int) $detalle->producto_id,
                     'producto' => (string) ($detalle->producto?->nombre ?? 'Producto'),
-                    'sku' => (string) ($detalle->producto?->sku ?? ''),
+                    'codigo' => (string) ($detalle->producto?->codigo ?? ''),
                     'cantidad' => (float) ($detalle->cantidad ?? 0),
                 ];
             }))
@@ -46,7 +46,7 @@ class DistribucionController extends Controller
                 $first = $items->first();
                 return (object) [
                     'producto' => $first['producto'],
-                    'sku' => $first['sku'],
+                    'codigo' => $first['codigo'],
                     'cantidad' => (float) $items->sum('cantidad'),
                 ];
             })
@@ -54,7 +54,8 @@ class DistribucionController extends Controller
             ->values();
 
         $vendedores = User::query()
-            ->whereIn('id', Venta::query()->select('vendedor_id')->whereNotNull('vendedor_id')->distinct())
+            ->whereIn('user_type', ['VENDEDOR', 'DISTRIBUIDOR'])
+            ->orWhereIn('id', Venta::query()->select('vendedor_id')->whereNotNull('vendedor_id')->distinct())
             ->orderBy('name')
             ->get(['id', 'name', 'first_name', 'last_name']);
 
@@ -227,7 +228,7 @@ class DistribucionController extends Controller
             'cliente.rutaVenta:id,nombre,vendedor_id',
             'vendedor:id,name,first_name,last_name',
             'almacen:id,nombre',
-            'detalles.producto:id,nombre,sku,codigo_barras',
+            'detalles.producto:id,nombre,codigo,codigo_barras',
         ]);
 
         abort_if($venta->estado !== 'confirmada', 404);
@@ -260,7 +261,7 @@ class DistribucionController extends Controller
                 'cliente.rutaVenta:id,nombre,vendedor_id',
                 'vendedor:id,name,first_name,last_name',
                 'almacen:id,nombre',
-                'detalles.producto:id,nombre,sku,codigo_barras',
+                'detalles.producto:id,nombre,codigo,codigo_barras',
             ])
             ->where('estado', 'confirmada')
             ->when($fecha !== '', fn ($query) => $query->whereDate('fecha', $fecha))
@@ -278,3 +279,5 @@ class DistribucionController extends Controller
             });
     }
 }
+
+

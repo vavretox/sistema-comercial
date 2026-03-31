@@ -1,6 +1,52 @@
 @extends('layouts.app')
 
 @section('content')
+<style>
+.page-actions-toolbar {
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-start;
+    gap:16px;
+    flex-wrap:wrap;
+}
+.page-actions-main {
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    align-items:center;
+}
+.page-actions-more {
+    position:relative;
+}
+.page-actions-more summary {
+    list-style:none;
+    cursor:pointer;
+}
+.page-actions-more summary::-webkit-details-marker {
+    display:none;
+}
+.page-actions-panel {
+    position:absolute;
+    right:0;
+    top:calc(100% + 8px);
+    min-width:240px;
+    padding:12px;
+    border:1px solid var(--line);
+    border-radius:14px;
+    background:linear-gradient(180deg, var(--card-1), var(--card-2));
+    box-shadow:var(--shadow);
+    display:grid;
+    gap:8px;
+    z-index:20;
+}
+
+.quick-filters {
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    margin-top:12px;
+}
+</style>
 <div class="stack-14 gerencial-page">
     <div class="card">
         <div class="page-header">
@@ -8,9 +54,15 @@
                 <h1>Tablero Gerencial</h1>
                 <div class="page-subtitle">Resultado, flujo de caja, cartera, inventario y alertas ejecutivas.</div>
             </div>
-            <div class="actions">
-                <a class="btn" href="{{ route('reportes.gerencial.exportar.xlsx', ['fecha_desde' => $fechaDesde, 'fecha_hasta' => $fechaHasta]) }}">Exportar Excel</a>
-                <a class="btn" target="_blank" href="{{ route('reportes.gerencial.exportar.pdf', ['fecha_desde' => $fechaDesde, 'fecha_hasta' => $fechaHasta]) }}">Exportar PDF</a>
+            <div class="page-actions-toolbar">
+                <div class="page-actions-main"></div>
+                <details class="page-actions-more">
+                    <summary class="btn">Mas acciones</summary>
+                    <div class="page-actions-panel">
+                        <a class="btn" href="{{ route('reportes.gerencial.exportar.xlsx', ['fecha_desde' => $fechaDesde, 'fecha_hasta' => $fechaHasta]) }}">Exportar Excel</a>
+                        <a class="btn" target="_blank" href="{{ route('reportes.gerencial.exportar.pdf', ['fecha_desde' => $fechaDesde, 'fecha_hasta' => $fechaHasta]) }}">Exportar PDF</a>
+                    </div>
+                </details>
             </div>
         </div>
 
@@ -28,7 +80,17 @@
                 <a class="btn" href="{{ route('reportes.gerencial') }}">Mes actual</a>
             </div>
         </form>
+        <div class="quick-filters">
+            <a class="btn" href="{{ route('reportes.gerencial', ['fecha_desde' => now()->toDateString(), 'fecha_hasta' => now()->toDateString()]) }}">Hoy</a>
+            <a class="btn" href="{{ route('reportes.gerencial', ['fecha_desde' => now()->startOfMonth()->toDateString(), 'fecha_hasta' => now()->toDateString()]) }}">Mes actual</a>
+            <a class="btn" href="{{ route('reportes.gerencial', ['fecha_desde' => now()->subDays(29)->toDateString(), 'fecha_hasta' => now()->toDateString()]) }}">Ultimos 30 dias</a>
+        </div>
         <div class="help" style="margin-top:8px;">Comparativo contra periodo anterior: {{ $periodoAnteriorDesde }} a {{ $periodoAnteriorHasta }}.</div>
+    </div>
+
+    <div class="card">
+        <strong>Guia rapida</strong>
+        <div class="help" style="margin-top:6px;">Este tablero sirve para direccion. Mira primero ventas netas, flujo de caja y cartera; luego entra a concentracion comercial o alertas solo si necesitas explicar la causa.</div>
     </div>
 
     <div class="card">

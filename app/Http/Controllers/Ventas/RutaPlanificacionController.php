@@ -32,7 +32,7 @@ class RutaPlanificacionController extends Controller
             ->get();
 
         $vendedores = User::query()
-            ->where('user_type', 'VENDEDOR')
+            ->whereIn('user_type', ['VENDEDOR', 'DISTRIBUIDOR'])
             ->orderBy('first_name')
             ->orderBy('last_name')
             ->get();

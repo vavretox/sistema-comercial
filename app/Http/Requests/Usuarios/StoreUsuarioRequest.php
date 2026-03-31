@@ -16,6 +16,7 @@ class StoreUsuarioRequest extends FormRequest
     {
         $userId = $this->route('usuario')?->id ?? $this->route('user')?->id;
         $isUpdate = in_array($this->method(), ['PUT', 'PATCH'], true);
+        $passwordMode = (string) $this->input('password_mode', 'auto');
 
         return [
             'ci' => ['nullable', 'string', 'max:50', Rule::unique('users', 'ci')->ignore($userId)],
@@ -28,12 +29,18 @@ class StoreUsuarioRequest extends FormRequest
             'city' => ['nullable', 'string', 'max:120'],
             'photo_file' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
             'contract_file' => ['nullable', 'file', 'mimes:pdf', 'max:10240'],
-            'user_type' => ['required', Rule::in(['ADMINISTRADOR', 'VENDEDOR', 'REPARTIDOS', 'ALMACENERO', 'AUDITOR', 'GERENCIA', 'OPERADOR'])],
+            'user_type' => ['required', Rule::in(['ADMINISTRADOR', 'OPERADOR', 'VENDEDOR', 'DISTRIBUIDOR', 'ALMACENES', 'PERSONALIZADO'])],
+            'custom_user_type' => ['nullable', 'string', 'max:80', Rule::requiredIf(fn () => $this->input('user_type') === 'PERSONALIZADO')],
             'status' => ['required', Rule::in(['activo', 'inactivo'])],
-            'menu_permissions' => ['nullable', 'array'],
-            'menu_permissions.*' => ['string', 'max:120'],
-            'password' => [$isUpdate ? 'nullable' : 'required', 'string', 'min:8', 'confirmed'],
+            'custom_menu_permissions' => ['nullable', 'array'],
+            'custom_menu_permissions.*' => ['string', 'max:120'],
+            'password_mode' => ['nullable', Rule::in(['auto', 'manual'])],
+            'password' => [
+                ($isUpdate || $passwordMode !== 'manual') ? 'nullable' : 'required',
+                'string',
+                'min:8',
+                'confirmed',
+            ],
         ];
     }
 }
-

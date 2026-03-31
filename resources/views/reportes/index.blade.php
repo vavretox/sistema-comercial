@@ -26,6 +26,26 @@
         </div>
     </div>
 
+    <div class="grid grid-3 reportes-mini-grid">
+        <div class="card reportes-mini-card">
+            <strong>Favoritos sugeridos</strong>
+            <div class="help">Si necesitas una lectura rapida del negocio, empieza por `Gerencial`, `Ventas` y `Caja`.</div>
+            <div class="actions" style="margin-top:10px;">
+                <a class="btn" href="{{ route('reportes.gerencial') }}">Gerencial</a>
+                <a class="btn" href="{{ route('reportes.ventas') }}">Ventas</a>
+                <a class="btn" href="{{ route('reportes.caja') }}">Caja</a>
+            </div>
+        </div>
+        <div class="card reportes-mini-card">
+            <strong>Cuando usar cada vista</strong>
+            <div class="help">`Tableros` para gestion diaria. `Exportacion rapida` para enviar o analizar fuera del sistema. `Reporte asistido` cuando no quieres buscar dataset manualmente.</div>
+        </div>
+        <div class="card reportes-mini-card">
+            <strong>Flujo recomendado</strong>
+            <div class="help">1. Entra al tablero correcto. 2. Filtra por fecha o responsable. 3. Revisa KPI. 4. Exporta solo si realmente necesitas compartir o trabajar fuera.</div>
+        </div>
+    </div>
+
     <div class="card">
         <div class="page-header">
             <div>
@@ -104,6 +124,7 @@
     <div class="grid grid-2 reportes-grid">
         <div class="card">
             <h3 class="section-title">Exportacion Rapida</h3>
+            <div class="help" style="margin-bottom:10px;">Pensado para sacar un dataset plano sin entrar a un tablero completo.</div>
             <form method="GET" action="{{ route('reportes.index') }}" class="stack-14">
                 <div class="field">
                     <label>Tipo de reporte</label>
@@ -181,6 +202,9 @@
     .reportes-grid {
         align-items: stretch;
     }
+    .reportes-mini-grid {
+        align-items: stretch;
+    }
     .report-card-grid {
         align-items: stretch;
     }
@@ -220,6 +244,11 @@
     .report-inner-card {
         background: linear-gradient(180deg, rgba(255,255,255,.02), rgba(255,255,255,.01));
     }
+    .reportes-mini-card {
+        display:grid;
+        gap:8px;
+        align-content:start;
+    }
     .report-meta {
         margin-bottom: 10px;
     }
@@ -234,7 +263,8 @@
     }
     @media (max-width: 720px) {
         .report-card-grid,
-        .reportes-grid {
+        .reportes-grid,
+        .reportes-mini-grid {
             grid-template-columns: 1fr;
         }
     }

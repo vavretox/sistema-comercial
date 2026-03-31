@@ -3,13 +3,14 @@
 namespace App\Http\Controllers\Ventas;
 
 use App\Http\Controllers\Controller;
-use App\Models\Caja\Caja;
 use App\Models\Caja\MovimientoCaja;
 use App\Models\Ventas\Cliente;
 use App\Models\Ventas\Cobranza;
+use App\Models\Ventas\CobranzaManualCliente;
 use App\Models\Ventas\CuentaCobro;
 use App\Models\Ventas\RutaVenta;
 use App\Models\Ventas\Venta;
+use App\Services\CajaService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -19,6 +20,11 @@ use Throwable;
 
 class RutaMovilCobranzaController extends Controller
 {
+    public function __construct(
+        private readonly CajaService $cajaService,
+    ) {
+    }
+
     public function cobrarVenta(Venta $venta, Request $request): View|RedirectResponse
     {
         if ($redirect = $this->validarAccesoVentaRuta($venta, $request)) {
@@ -218,6 +224,89 @@ class RutaMovilCobranzaController extends Controller
         return redirect()->route('ventas.ruta-cobranzas.index', ['q' => $cliente->nombre])->with('success', $message);
     }
 
+    public function storeCobranzaManualCliente(Cliente $cliente, Request $request): RedirectResponse
+    {
+        [$isAdmin, $rutaVendedor] = $this->resolverContextoRuta($request);
+
+        if (! $isAdmin && (! $rutaVendedor || (int) ($cliente->ruta_venta_id ?? 0) !== (int) $rutaVendedor->id)) {
+            return redirect()->route('ventas.ruta-cobranzas.index')->with('warning', 'No puedes registrar cobranzas manuales para este cliente.');
+        }
+
+        $data = $request->validate([
+            'fecha' => ['required', 'date'],
+            'monto_manual' => ['required', 'numeric', 'gt:0'],
+            'metodo_manual' => ['nullable', 'string', 'max:80'],
+            'cuenta_cobro_id_manual' => ['nullable', 'integer', 'exists:cuentas_cobro,id'],
+            'observacion_manual' => ['nullable', 'string', 'max:1000'],
+        ], [
+            'fecha.required' => 'La fecha del cobro es obligatoria.',
+            'monto_manual.required' => 'El monto del cobro manual es obligatorio.',
+            'monto_manual.numeric' => 'El monto del cobro manual debe ser numerico.',
+            'monto_manual.gt' => 'El monto del cobro manual debe ser mayor a cero.',
+        ]);
+
+        $metodo = trim((string) ($data['metodo_manual'] ?? ''));
+        $cuentaCobroId = (int) ($data['cuenta_cobro_id_manual'] ?? 0);
+        if (in_array($metodo, ['QR', 'TRANSFERENCIA', 'DEPOSITO'], true) && $cuentaCobroId <= 0) {
+            return back()->with('warning', 'Cuando el cobro manual es por QR, transferencia o deposito debes indicar la cuenta de destino.')->withInput();
+        }
+
+        $monto = round((float) $data['monto_manual'], 2);
+        $deudaManualActual = round((float) ($cliente->deuda_manual ?? 0), 2);
+        if ($deudaManualActual <= 0) {
+            return back()->with('warning', 'Este cliente no tiene deuda manual pendiente.')->withInput();
+        }
+        if ($monto > $deudaManualActual) {
+            return back()->with('warning', 'El cobro manual no puede superar la deuda manual pendiente de Bs ' . number_format($deudaManualActual, 2) . '.')->withInput();
+        }
+
+        try {
+            $cajaNombre = null;
+            DB::transaction(function () use ($cliente, $data, $monto, &$cajaNombre) {
+                $clienteActual = Cliente::query()->whereKey($cliente->id)->lockForUpdate()->first();
+                if (! $clienteActual) {
+                    throw new \RuntimeException('Cliente no disponible.');
+                }
+
+                $deudaVigente = round((float) ($clienteActual->deuda_manual ?? 0), 2);
+                if ($deudaVigente <= 0) {
+                    throw new \RuntimeException('El cliente ya no tiene deuda manual pendiente.');
+                }
+                if ($monto > $deudaVigente) {
+                    throw new \RuntimeException('El cobro manual no puede superar la deuda manual pendiente de Bs ' . number_format($deudaVigente, 2) . '.');
+                }
+
+                CobranzaManualCliente::create([
+                    'cliente_id' => (int) $clienteActual->id,
+                    'fecha' => $data['fecha'],
+                    'monto' => $monto,
+                    'metodo' => trim((string) ($data['metodo_manual'] ?? '')) ?: null,
+                    'cuenta_cobro_id' => (int) ($data['cuenta_cobro_id_manual'] ?? 0) > 0 ? (int) $data['cuenta_cobro_id_manual'] : null,
+                    'observacion' => trim((string) ($data['observacion_manual'] ?? '')) ?: null,
+                    'created_by' => $this->actorId(),
+                ]);
+
+                $clienteActual->update([
+                    'deuda_manual' => round($deudaVigente - $monto, 2),
+                ]);
+
+                $cajaNombre = $this->registrarIngresoCajaRuta(
+                    $monto,
+                    'Cobranza deuda manual cliente ' . ($clienteActual->nombre ?: ('#' . $clienteActual->id))
+                );
+            });
+        } catch (Throwable $e) {
+            return back()->with('warning', 'No se pudo registrar la cobranza manual: ' . $e->getMessage())->withInput();
+        }
+
+        $message = 'Cobranza manual registrada correctamente.';
+        if ($cajaNombre) {
+            $message .= ' Ingreso registrado en caja: ' . $cajaNombre . '.';
+        }
+
+        return redirect()->route('ventas.ruta-cobranzas.index', ['q' => $cliente->nombre])->with('success', $message);
+    }
+
     public function imprimirReciboCobranza(Venta $venta, Cobranza $cobranza, Request $request): Response|RedirectResponse
     {
         if ($redirect = $this->validarAccesoVentaRuta($venta, $request)) {
@@ -288,15 +377,7 @@ class RutaMovilCobranzaController extends Controller
     {
         $actorId = $this->actorId();
 
-        $caja = Caja::query()
-            ->where('estado', 'abierta')
-            ->where(function ($q) use ($actorId) {
-                $q->where('usuario_id', $actorId)
-                    ->orWhereNull('usuario_id');
-            })
-            ->orderByRaw('CASE WHEN usuario_id = ? THEN 0 ELSE 1 END', [$actorId])
-            ->orderByDesc('id')
-            ->first();
+        $caja = $this->cajaService->asegurarCajaAbiertaParaUsuario($actorId);
 
         if (! $caja) {
             return null;

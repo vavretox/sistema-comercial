@@ -11,7 +11,7 @@
   <div class="page-header">
     <div>
       <h1>Almacenes</h1>
-      <div class="page-subtitle">Gestion de almacenes</div>
+      <div class="page-subtitle">Administra almacenes, estados y datos de operacion.</div>
     </div>
     <a class="btn btn-primary" href="{{ route('inventario.almacenes.create') }}">+ Nuevo almacen</a>
   </div>

@@ -1,13 +1,58 @@
 @extends('layouts.app')
 
 @section('content')
+<style>
+.page-actions-toolbar {
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-start;
+    gap:16px;
+    flex-wrap:wrap;
+}
+.page-actions-main {
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    align-items:center;
+}
+.page-actions-more {
+    position:relative;
+}
+.page-actions-more summary {
+    list-style:none;
+    cursor:pointer;
+}
+.page-actions-more summary::-webkit-details-marker {
+    display:none;
+}
+.page-actions-panel {
+    position:absolute;
+    right:0;
+    top:calc(100% + 8px);
+    min-width:240px;
+    padding:12px;
+    border:1px solid var(--line);
+    border-radius:14px;
+    background:linear-gradient(180deg, var(--card-1), var(--card-2));
+    box-shadow:var(--shadow);
+    display:grid;
+    gap:8px;
+    z-index:20;
+}
+.quick-filters {
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    margin-bottom:12px;
+}
+</style>
 <div class="route-mobile-page">
 <div class="card route-mobile-card">
     <div class="route-mobile-hero">
         <div>
             <div class="route-mobile-kicker">Modo vendedor</div>
             <h1 style="margin:0;">Ventas en Ruta</h1>
-            <div class="route-mobile-subtitle">Pantalla rapida para buscar clientes, vender y revisar ventas de ruta por fecha.</div>
+            <div class="route-mobile-subtitle">Pantalla rapida para avanzar sin perder tiempo: revisa lo de hoy, entra al cliente y cierra tus ventas del dia o del rango que elijas.</div>
             @if(!$isAdmin)
                 <div class="route-route-chip">
                     Ruta: {{ $rutaVendedor?->codigo ? ($rutaVendedor->codigo . ' - ' . $rutaVendedor->nombre) : 'SIN RUTA ASIGNADA' }}
@@ -34,11 +79,33 @@
         </div>
     @endif
 
+    <div class="route-quick-nav">
+        <a class="btn route-soft-btn" href="#ruta-hoy">Hoy</a>
+        <a class="btn route-soft-btn" href="#ruta-clientes">Clientes</a>
+        <a class="btn route-soft-btn" href="#ruta-ventas">Ventas</a>
+        <a class="btn btn-primary" href="{{ route('ventas.ruta-clientes.create') }}">+ Nuevo cliente</a>
+    </div>
+
+    <div class="grid grid-3" style="margin-bottom:14px;">
+        <div class="card route-mobile-card" style="padding:12px;">
+            <strong>1. Buscar cliente</strong>
+            <div class="help" style="margin-top:6px;">Empieza en clientes cuando necesites vender, revisar deuda o ubicar rapido a quien vas a atender.</div>
+        </div>
+        <div class="card route-mobile-card" style="padding:12px;">
+            <strong>2. Iniciar venta</strong>
+            <div class="help" style="margin-top:6px;">Usa `Iniciar venta` como accion principal. `Abrir venta` queda como apoyo si quieres entrar directo al formulario.</div>
+        </div>
+        <div class="card route-mobile-card" style="padding:12px;">
+            <strong>3. Cerrar el dia</strong>
+            <div class="help" style="margin-top:6px;">Baja a `Cierre y ventas` para revisar vendido, cobrado y saldo del dia o del rango.</div>
+        </div>
+    </div>
+
     @if(isset($agendaOperativaRuta) && $agendaOperativaRuta->sum('total') > 0)
-        <div class="card route-mobile-card">
+        <div class="card route-mobile-card" id="ruta-hoy">
             <div class="route-block-header">
                 <div>
-                    <h2 style="margin:0;">Agenda Operativa</h2>
+                    <h2 style="margin:0;">Lo de hoy</h2>
                     <div class="page-subtitle">Solo lo accionable para el vendedor: atrasadas, hoy y manana.</div>
                 </div>
                 <button type="button" class="btn route-soft-btn" id="toggle-route-agenda">Ocultar</button>
@@ -89,7 +156,7 @@
         <div class="card route-mobile-card">
             <div class="route-block-header">
                 <div>
-                    <h2 style="margin:0;">Visitas Programadas Hoy</h2>
+                    <h2 style="margin:0;">Siguiente accion</h2>
                     <div class="page-subtitle">Agenda definida desde administracion para la ruta del vendedor.</div>
                 </div>
             </div>
@@ -167,10 +234,10 @@
         </div>
     @endif
 
-    <div class="route-block-header">
+    <div class="route-block-header" id="ruta-clientes">
         <div>
             <h2 style="margin:0;">Clientes</h2>
-            <div class="page-subtitle">Selecciona un cliente de ruta para iniciar la venta.</div>
+            <div class="page-subtitle">Busca un cliente y elige una sola accion principal: vender, ver ficha o abrir la venta manualmente.</div>
         </div>
         <a class="btn btn-primary" href="{{ route('ventas.ruta-clientes.create') }}">+ Nuevo cliente</a>
     </div>
@@ -197,9 +264,10 @@
             @php
                 $deuda = (float) ($cliente->deuda_total ?? 0);
                 $limite = (float) ($cliente->limite_credito ?? 0);
+                $sinLimiteCredito = (bool) ($cliente->credito_sin_limite ?? false);
                 $riesgo = 'BAJO';
-                $bloqueadoCredito = $limite > 0 && $deuda >= $limite;
-                if ($limite > 0 && $deuda >= $limite) {
+                $bloqueadoCredito = ! $sinLimiteCredito && $limite > 0 && $deuda >= $limite;
+                if (! $sinLimiteCredito && $limite > 0 && $deuda >= $limite) {
                     $riesgo = 'ALTO';
                 } elseif ($deuda > 0) {
                     $riesgo = 'MEDIO';
@@ -232,8 +300,8 @@
 
                 <div class="route-client-kpis">
                     <div><span>Deuda total</span><strong>Bs {{ number_format((float) ($cliente->deuda_total ?? 0), 2) }}</strong></div>
-                    <div><span>Limite credito</span><strong>Bs {{ number_format((float) ($cliente->limite_credito ?? 0), 2) }}</strong></div>
-                    <div><span>Disponible</span><strong>Bs {{ number_format((float) ($cliente->credito_disponible ?? 0), 2) }}</strong></div>
+                    <div><span>Limite credito</span><strong>{{ $sinLimiteCredito ? 'Sin limite' : ('Bs ' . number_format((float) ($cliente->limite_credito ?? 0), 2)) }}</strong></div>
+                    <div><span>Disponible</span><strong>{{ $sinLimiteCredito ? 'Sin limite' : ('Bs ' . number_format((float) ($cliente->credito_disponible ?? 0), 2)) }}</strong></div>
                 </div>
 
                 <div class="route-client-meta-grid">
@@ -273,28 +341,34 @@
     <div style="margin-top:12px;">{{ $clientes->links() }}</div>
 </div>
 
-<div class="card route-mobile-card">
+<div class="card route-mobile-card" id="ruta-ventas">
     <div class="page-header" style="margin-bottom:12px;">
         <div>
-            <h2 style="margin:0;">Ventas Realizadas</h2>
-            <div class="page-subtitle">Selecciona un dia o un rango de fechas y pulsa Buscar para ver el detalle.</div>
+            <h2 style="margin:0;">Cierre y ventas</h2>
+            <div class="page-subtitle">Selecciona un dia o un rango de fechas y pulsa Buscar para revisar el cierre de ruta y el detalle.</div>
         </div>
         @if(!empty($buscarVentasRuta))
-            <div class="actions">
-                <a class="btn route-soft-btn" href="{{ route('ventas.ruta.exportar.xlsx', array_filter([
-                    'ventas_fecha_desde' => $ventasFechaDesde,
-                    'ventas_fecha_hasta' => $ventasFechaHasta,
-                    'ventas_q' => $ventasQ,
-                    'ventas_estado' => $ventasEstado,
-                    'ventas_tipo' => $ventasTipo,
-                ])) }}">Exportar Excel</a>
-                <a class="btn route-soft-btn" target="_blank" href="{{ route('ventas.ruta.exportar.pdf', array_filter([
-                    'ventas_fecha_desde' => $ventasFechaDesde,
-                    'ventas_fecha_hasta' => $ventasFechaHasta,
-                    'ventas_q' => $ventasQ,
-                    'ventas_estado' => $ventasEstado,
-                    'ventas_tipo' => $ventasTipo,
-                ])) }}">Exportar PDF</a>
+            <div class="page-actions-toolbar">
+                <div class="page-actions-main"></div>
+                <details class="page-actions-more">
+                    <summary class="btn route-soft-btn">Mas acciones</summary>
+                    <div class="page-actions-panel">
+                        <a class="btn route-soft-btn" href="{{ route('ventas.ruta.exportar.xlsx', array_filter([
+                            'ventas_fecha_desde' => $ventasFechaDesde,
+                            'ventas_fecha_hasta' => $ventasFechaHasta,
+                            'ventas_q' => $ventasQ,
+                            'ventas_estado' => $ventasEstado,
+                            'ventas_tipo' => $ventasTipo,
+                        ])) }}">Exportar Excel</a>
+                        <a class="btn route-soft-btn" target="_blank" href="{{ route('ventas.ruta.exportar.pdf', array_filter([
+                            'ventas_fecha_desde' => $ventasFechaDesde,
+                            'ventas_fecha_hasta' => $ventasFechaHasta,
+                            'ventas_q' => $ventasQ,
+                            'ventas_estado' => $ventasEstado,
+                            'ventas_tipo' => $ventasTipo,
+                        ])) }}">Exportar PDF</a>
+                    </div>
+                </details>
             </div>
         @endif
     </div>
@@ -324,6 +398,35 @@
         <button class="btn route-soft-btn" type="submit" name="ventas_buscar" value="1">Buscar</button>
         <a class="btn route-soft-btn" href="{{ route('ventas.ruta.index', array_filter(['q' => $q])) }}">Limpiar</a>
     </form>
+
+    <div class="quick-filters">
+        <a class="btn route-soft-btn" href="{{ route('ventas.ruta.index', array_filter([
+            'q' => $q,
+            'ventas_fecha_desde' => now()->toDateString(),
+            'ventas_fecha_hasta' => now()->toDateString(),
+            'ventas_buscar' => 1,
+        ])) }}">Hoy</a>
+        <a class="btn route-soft-btn" href="{{ route('ventas.ruta.index', array_filter([
+            'q' => $q,
+            'ventas_fecha_desde' => now()->subDays(6)->toDateString(),
+            'ventas_fecha_hasta' => now()->toDateString(),
+            'ventas_buscar' => 1,
+        ])) }}">Ultimos 7 dias</a>
+        <a class="btn route-soft-btn" href="{{ route('ventas.ruta.index', array_filter([
+            'q' => $q,
+            'ventas_fecha_desde' => now()->toDateString(),
+            'ventas_fecha_hasta' => now()->toDateString(),
+            'ventas_estado' => 'confirmada',
+            'ventas_buscar' => 1,
+        ])) }}">Confirmadas hoy</a>
+        <a class="btn route-soft-btn" href="{{ route('ventas.ruta.index', array_filter([
+            'q' => $q,
+            'ventas_fecha_desde' => now()->subDays(29)->toDateString(),
+            'ventas_fecha_hasta' => now()->toDateString(),
+            'ventas_tipo' => 'credito',
+            'ventas_buscar' => 1,
+        ])) }}">Credito 30 dias</a>
+    </div>
 
     @if(!empty($buscarVentasRuta))
         @if($resumenVentasRuta)
@@ -431,6 +534,12 @@
         padding: 16px;
         border-radius: 22px;
         overflow: visible;
+    }
+    .route-quick-nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 14px;
     }
     .route-mobile-hero {
         display:flex;
@@ -559,6 +668,7 @@
             linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.02)),
             linear-gradient(180deg, var(--card-1), var(--card-2));
         border-color: rgba(148,163,184,.18);
+        scroll-margin-top: 92px;
     }
     .route-client-item {
         position: relative;
@@ -743,6 +853,9 @@
     @media (max-width: 768px) {
         .route-mobile-page {
             max-width: 100%;
+        }
+        .route-quick-nav {
+            flex-direction: column;
         }
         .route-mobile-card {
             padding: 12px;

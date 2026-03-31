@@ -37,14 +37,14 @@
 
     <div class="grid grid-3">
         <div class="field"><label>Email</label><input value="{{ $cliente->email ?: '-' }}" readonly></div>
-        <div class="field"><label>Limite de credito</label><input value="{{ number_format((float) ($cliente->limite_credito ?? 0), 2) }}" readonly></div>
+        <div class="field"><label>Limite de credito</label><input value="{{ ($cliente->credito_sin_limite ?? false) ? 'Sin limite' : ('Bs ' . number_format((float) ($cliente->limite_credito ?? 0), 2)) }}" readonly></div>
         <div class="field"><label>Deuda actual</label><input value="Bs {{ number_format((float) ($cliente->deuda_total ?? 0), 2) }}" readonly></div>
     </div>
 
     <div class="grid grid-3">
         <div class="field"><label>Deuda manual</label><input value="Bs {{ number_format((float) ($cliente->deuda_manual ?? 0), 2) }}" readonly></div>
         <div class="field"><label>Deuda por ventas</label><input value="Bs {{ number_format((float) ($cliente->deuda_ventas_total ?? 0), 2) }}" readonly></div>
-        <div class="field"><label>Disponible de credito</label><input value="Bs {{ number_format(max(0, (float) ($cliente->limite_credito ?? 0) - (float) ($cliente->deuda_total ?? 0)), 2) }}" readonly></div>
+        <div class="field"><label>Disponible de credito</label><input value="{{ ($cliente->credito_sin_limite ?? false) ? 'Sin limite' : ('Bs ' . number_format(max(0, (float) ($cliente->limite_credito ?? 0) - (float) ($cliente->deuda_total ?? 0)), 2)) }}" readonly></div>
     </div>
 
     <div class="grid grid-3">

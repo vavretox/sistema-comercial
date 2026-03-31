@@ -35,6 +35,9 @@ class PedidoController extends Controller
             ->orderBy('estado')
             ->get();
 
+        $resumen['hoy'] = (clone $query)->whereDate('fecha', now()->toDateString())->count();
+        $resumen['asignados'] = (clone $query)->whereIn('estado', ['asignado', 'en_ruta'])->count();
+
         return view('pedidos.index', [
             'pedidos' => $pedidos,
             'resumen' => $resumen,
@@ -119,6 +122,7 @@ class PedidoController extends Controller
             'total_monto' => (float) ((clone $query)->sum('total') ?: 0),
             'en_ruta' => (clone $query)->where('estado', 'en_ruta')->count(),
             'entregados' => (clone $query)->whereIn('estado', ['entregado', 'cobrado'])->count(),
+            'pendientes' => (clone $query)->whereIn('estado', ['pendiente', 'asignado'])->count(),
         ];
 
         return view('pedidos.ruta', [

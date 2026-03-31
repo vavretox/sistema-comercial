@@ -1,6 +1,167 @@
 @extends('layouts.app')
 
 @section('content')
+<style>
+.page-actions-toolbar {
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-start;
+    gap:16px;
+    flex-wrap:wrap;
+}
+.page-actions-main {
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    align-items:center;
+}
+.page-actions-more {
+    position:relative;
+}
+.page-actions-more summary {
+    list-style:none;
+    cursor:pointer;
+}
+.page-actions-more summary::-webkit-details-marker {
+    display:none;
+}
+.page-actions-panel {
+    position:absolute;
+    right:0;
+    top:calc(100% + 8px);
+    min-width:240px;
+    padding:12px;
+    border:1px solid var(--line);
+    border-radius:14px;
+    background:linear-gradient(180deg, var(--card-1), var(--card-2));
+    box-shadow:var(--shadow);
+    display:grid;
+    gap:8px;
+    z-index:20;
+}
+.route-collect-guide {
+    padding:12px 14px;
+    border:1px solid var(--line);
+    border-radius:16px;
+    background:rgba(255,255,255,.03);
+    display:grid;
+    gap:4px;
+    margin-bottom:12px;
+}
+.route-collect-summary {
+    display:grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap:12px;
+    margin-bottom:12px;
+}
+.route-client-shell {
+    display:grid;
+    gap:14px;
+}
+.route-client-header {
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-start;
+    gap:12px;
+    flex-wrap:wrap;
+}
+.route-client-title {
+    display:grid;
+    gap:6px;
+}
+.route-client-context {
+    color:var(--muted);
+    font-size:.92rem;
+}
+.route-client-badges {
+    display:flex;
+    gap:8px;
+    flex-wrap:wrap;
+}
+.route-client-finance-grid {
+    display:grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap:12px;
+}
+.route-client-finance-card {
+    border:1px solid var(--line);
+    border-radius:16px;
+    padding:12px;
+    background:rgba(255,255,255,.02);
+    display:grid;
+    gap:4px;
+}
+.route-client-finance-card span {
+    color:var(--muted);
+    font-size:.82rem;
+}
+.route-manual-debt-note {
+    padding:10px 12px;
+    border-radius:12px;
+    background:rgba(245,158,11,.12);
+    border:1px solid rgba(245,158,11,.25);
+}
+.route-sales-section {
+    display:grid;
+    gap:10px;
+}
+.route-sales-section-head {
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:12px;
+    flex-wrap:wrap;
+}
+.route-sales-stack {
+    display:grid;
+    gap:10px;
+}
+.route-sales-toggle {
+    border:1px solid var(--line);
+    border-radius:16px;
+    background:rgba(255,255,255,.02);
+    overflow:hidden;
+}
+.route-sales-toggle summary {
+    list-style:none;
+    cursor:pointer;
+    padding:12px 14px;
+    font-weight:700;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:10px;
+}
+.route-sales-toggle summary::-webkit-details-marker {
+    display:none;
+}
+.route-sales-toggle-body {
+    padding:0 14px 14px;
+    border-top:1px solid var(--line-soft);
+    display:grid;
+    gap:12px;
+}
+.route-manual-form {
+    border:1px solid var(--line);
+    border-radius:16px;
+    padding:12px;
+    background:rgba(255,255,255,.02);
+    display:grid;
+    gap:12px;
+}
+@media (max-width: 900px) {
+    .route-collect-summary,
+    .route-client-finance-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 640px) {
+    .route-collect-summary,
+    .route-client-finance-grid {
+        grid-template-columns: 1fr;
+    }
+}
+</style>
 <div class="route-mobile-page">
     <div class="card route-mobile-card">
         <div class="route-mobile-hero">
@@ -16,9 +177,15 @@
                 <h2 style="margin:0;">Buscar cliente</h2>
                 <div class="page-subtitle">Se muestran clientes y ventas confirmadas con saldo pendiente.</div>
             </div>
-            <div class="actions">
-                <a class="btn route-soft-btn" href="{{ route('ventas.ruta-cobranzas.exportar.xlsx', array_filter(['q' => $q])) }}">Exportar Excel</a>
-                <a class="btn route-soft-btn" target="_blank" href="{{ route('ventas.ruta-cobranzas.exportar.pdf', array_filter(['q' => $q])) }}">Exportar PDF</a>
+            <div class="page-actions-toolbar">
+                <div class="page-actions-main"></div>
+                <details class="page-actions-more">
+                    <summary class="btn route-soft-btn">Mas acciones</summary>
+                    <div class="page-actions-panel">
+                        <a class="btn route-soft-btn" href="{{ route('ventas.ruta-cobranzas.exportar.xlsx', array_filter(['q' => $q])) }}">Exportar Excel</a>
+                        <a class="btn route-soft-btn" target="_blank" href="{{ route('ventas.ruta-cobranzas.exportar.pdf', array_filter(['q' => $q])) }}">Exportar PDF</a>
+                    </div>
+                </details>
             </div>
         </div>
 
@@ -43,51 +210,128 @@
             $cobradoCardClass = $cobradoResumen > 0 ? 'summary-ok' : '';
         @endphp
         @if($q !== '')
-            <div class="route-summary-grid" style="margin-bottom:12px;">
+            <div class="route-collect-guide">
+                <strong>Como leer esta pantalla</strong>
+                <div class="help">El saldo por ventas viene de creditos confirmados. La deuda manual se muestra aparte para que tengas la foto completa del cliente, pero este formulario reparte cobros solo sobre las ventas seleccionadas.</div>
+            </div>
+            <div class="route-collect-summary">
                 <div class="route-summary-card"><span>Ventas</span><strong>{{ number_format((int) ($resumenCobranzasRuta['ventas'] ?? 0)) }}</strong></div>
                 <div class="route-summary-card"><span>Clientes</span><strong>{{ number_format((int) ($resumenCobranzasRuta['clientes'] ?? 0)) }}</strong></div>
-                <div class="route-summary-card"><span>Total</span><strong>Bs {{ number_format((float) ($resumenCobranzasRuta['total'] ?? 0), 2) }}</strong></div>
+                <div class="route-summary-card"><span>Total credito</span><strong>Bs {{ number_format((float) ($resumenCobranzasRuta['total'] ?? 0), 2) }}</strong></div>
                 <div class="route-summary-card {{ $cobradoCardClass }}"><span>Cobrado</span><strong>Bs {{ number_format((float) ($resumenCobranzasRuta['cobrado'] ?? 0), 2) }}</strong></div>
                 <div class="route-summary-card {{ $saldoCardClass }}"><span>Saldo</span><strong>Bs {{ number_format((float) ($resumenCobranzasRuta['saldo'] ?? 0), 2) }}</strong></div>
+                <div class="route-summary-card"><span>Deuda manual</span><strong>Bs {{ number_format((float) ($resumenCobranzasRuta['deuda_manual'] ?? 0), 2) }}</strong></div>
+                <div class="route-summary-card summary-alert"><span>Pendiente total</span><strong>Bs {{ number_format((float) ($resumenCobranzasRuta['pendiente_total'] ?? 0), 2) }}</strong></div>
             </div>
         @endif
 
         <div class="stack-12">
-            @php
-                $ventasAgrupadas = $ventas->getCollection()->groupBy(fn ($venta) => (int) ($venta->cliente_id ?? 0));
-            @endphp
-            @forelse($ventasAgrupadas as $ventasCliente)
+            @forelse($clientesCobranza as $clienteCobranza)
                 @php
-                    $cliente = $ventasCliente->first()?->cliente;
-                    $totalCliente = (float) $ventasCliente->sum('total');
-                    $cobradoCliente = (float) $ventasCliente->sum('monto_pagado');
-                    $saldoCliente = (float) $ventasCliente->sum('saldo');
+                    $cliente = $clienteCobranza['cliente'] ?? null;
+                    $ventasCliente = $clienteCobranza['ventas'] ?? collect();
+                    $totalCliente = (float) ($clienteCobranza['total_credito'] ?? 0);
+                    $cobradoCliente = (float) ($clienteCobranza['total_cobrado'] ?? 0);
+                    $saldoCliente = (float) ($clienteCobranza['saldo_ventas'] ?? 0);
+                    $deudaManualCliente = (float) ($clienteCobranza['deuda_manual'] ?? 0);
+                    $pendienteTotalCliente = (float) ($clienteCobranza['pendiente_total'] ?? 0);
                 @endphp
                 <article class="card route-sale-item" style="padding:12px;">
-                    <div class="route-sale-head">
-                        <div class="route-sale-title">
+                    <div class="route-client-shell">
+                    <div class="route-client-header">
+                        <div class="route-client-title">
                             <strong>{{ $cliente?->nombre ?? '-' }}</strong>
-                            <span class="badge badge-warn">SALDO PENDIENTE</span>
+                            <div class="route-client-context">
+                                Codigo ruta: {{ $cliente?->ruta_codigo ?: '-' }}
+                                @if($cliente?->company_name)
+                                    | Empresa: {{ $cliente->company_name }}
+                                @endif
+                                @if($cliente?->telefono)
+                                    | Tel: {{ $cliente->telefono }}
+                                @endif
+                            </div>
                         </div>
-                        <div class="help route-sale-meta">
-                            SKU/Ruta: {{ $cliente?->ruta_codigo ?: '-' }}
-                            @if($cliente?->company_name)
-                                | Empresa: {{ $cliente->company_name }}
-                            @endif
-                            @if($cliente?->telefono)
-                                | Tel: {{ $cliente->telefono }}
+                        <div class="route-client-badges">
+                            <span class="badge badge-warn">Saldo por ventas</span>
+                            @if($deudaManualCliente > 0)
+                                <span class="badge badge-danger">Deuda manual</span>
                             @endif
                         </div>
                     </div>
 
-                    <div class="route-sale-totals route-sale-totals-flat">
-                        <div><span>Ventas</span><strong>{{ number_format((int) $ventasCliente->count()) }}</strong></div>
-                        <div><span>Total</span><strong>Bs {{ number_format($totalCliente, 2) }}</strong></div>
-                        <div><span>Cobrado</span><strong>Bs {{ number_format($cobradoCliente, 2) }}</strong></div>
-                        <div><span>Saldo</span><strong>Bs {{ number_format($saldoCliente, 2) }}</strong></div>
+                    <div class="route-client-finance-grid">
+                        <div class="route-client-finance-card"><span>Ventas credito</span><strong>{{ number_format((int) ($clienteCobranza['ventas_count'] ?? 0)) }}</strong></div>
+                        <div class="route-client-finance-card"><span>Total credito</span><strong>Bs {{ number_format($totalCliente, 2) }}</strong></div>
+                        <div class="route-client-finance-card"><span>Saldo ventas</span><strong>Bs {{ number_format($saldoCliente, 2) }}</strong></div>
+                        <div class="route-client-finance-card"><span>Pendiente total</span><strong>Bs {{ number_format($pendienteTotalCliente, 2) }}</strong></div>
                     </div>
 
-                    <form method="POST" action="{{ route('ventas.ruta.cobranzas.store-cliente', $cliente) }}" class="route-collect-form stack-12" style="margin-top:12px;">
+                    @if($deudaManualCliente > 0)
+                        <div class="route-manual-debt-note">
+                            <strong>Deuda manual registrada:</strong> Bs {{ number_format($deudaManualCliente, 2) }}. Esta referencia se muestra para contexto del cliente; la cobranza rapida de abajo se aplica solo sobre ventas.
+                        </div>
+
+                        <form method="POST" action="{{ route('ventas.ruta.cobranzas.store-manual', $cliente) }}" class="route-collect-form route-manual-form">
+                            @csrf
+                            <div class="route-sales-section-head">
+                                <h3 style="margin:0;">Cobrar deuda manual</h3>
+                                <div class="help">Usa este bloque cuando el cobro no corresponde a una venta puntual.</div>
+                            </div>
+                            <div class="grid grid-2">
+                                <label class="field">
+                                    <span>Fecha *</span>
+                                    <input type="date" name="fecha" value="{{ now()->toDateString() }}" required>
+                                </label>
+                                <label class="field">
+                                    <span>Monto manual *</span>
+                                    <input type="number" name="monto_manual" min="0.01" step="0.01" value="{{ number_format($deudaManualCliente, 2, '.', '') }}" max="{{ number_format($deudaManualCliente, 2, '.', '') }}" required>
+                                </label>
+                            </div>
+                            <div class="grid grid-2">
+                                <label class="field">
+                                    <span>Metodo</span>
+                                    <select name="metodo_manual" data-role="metodo-cobro">
+                                        <option value="">Seleccione</option>
+                                        <option value="EFECTIVO">EFECTIVO</option>
+                                        <option value="TRANSFERENCIA">TRANSFERENCIA</option>
+                                        <option value="QR">QR</option>
+                                        <option value="DEPOSITO">DEPOSITO</option>
+                                    </select>
+                                </label>
+                                <label class="field" data-role="cuenta-cobro-wrap" style="display:none;">
+                                    <span>Cuenta destino *</span>
+                                    <select name="cuenta_cobro_id_manual" data-role="cuenta-cobro-select">
+                                        <option value="">Seleccione cuenta</option>
+                                        @foreach($cuentasCobro as $cuentaCobro)
+                                            <option value="{{ $cuentaCobro->id }}">{{ $cuentaCobro->nombre }}{{ $cuentaCobro->detalle ? ' | ' . $cuentaCobro->detalle : '' }}</option>
+                                        @endforeach
+                                    </select>
+                                </label>
+                            </div>
+                            <label class="field">
+                                <span>Observacion</span>
+                                <input type="text" name="observacion_manual" placeholder="Ej. abono a deuda manual acumulada">
+                            </label>
+                            <div class="actions route-mobile-actions">
+                                <button class="btn btn-primary route-main-action" type="submit">Cobrar deuda manual</button>
+                            </div>
+                        </form>
+                    @endif
+
+                    @if(($clienteCobranza['ventas_count'] ?? 0) > 0)
+                    <div class="route-sales-section">
+                        <div class="route-sales-section-head">
+                            <h3 style="margin:0;">Cobro rapido por ventas</h3>
+                            <div class="help">Selecciona ventas y montos a repartir.</div>
+                        </div>
+
+                    <details class="route-sales-toggle">
+                        <summary>
+                            <span>Ver ventas pendientes y repartir cobro</span>
+                            <span class="help">{{ number_format((int) ($clienteCobranza['ventas_count'] ?? 0)) }} ventas</span>
+                        </summary>
+                        <div class="route-sales-toggle-body">
+                    <form method="POST" action="{{ route('ventas.ruta.cobranzas.store-cliente', $cliente) }}" class="route-collect-form stack-12">
                         @csrf
                         <div class="field">
                             <span>Ventas a cobrar *</span>
@@ -175,7 +419,11 @@
                         </div>
                     </form>
 
-                    <div class="stack-12" style="margin-top:12px;">
+                    <div class="route-sales-section-head">
+                        <h3 style="margin:0;">Detalle de ventas pendientes</h3>
+                        <div class="help">Vista rapida por venta antes de cobrar.</div>
+                    </div>
+                    <div class="route-sales-stack">
                         @foreach($ventasCliente as $venta)
                             <div class="route-cobranza-sale-card">
                                 <div class="help route-sale-meta">
@@ -194,6 +442,11 @@
                                 </div>
                             </div>
                         @endforeach
+                    </div>
+                        </div>
+                    </details>
+                    </div>
+                    @endif
                     </div>
                 </article>
             @empty
@@ -257,29 +510,34 @@
                     <article class="card route-sale-item" style="padding:12px;">
                         <div class="route-sale-head">
                             <div class="route-sale-title">
-                                <strong>{{ $cobranza->venta?->cliente?->nombre ?? '-' }}</strong>
-                                <span class="badge badge-ok-soft">COBRANZA EFECTIVA</span>
+                                <strong>{{ $cobranza->cliente_nombre ?? '-' }}</strong>
+                                <span class="badge badge-ok-soft">{{ strtoupper((string) ($cobranza->tipo_label ?? 'Cobranza')) }}</span>
                             </div>
                             <div class="help route-sale-meta">
-                                SKU/Ruta: {{ $cobranza->venta?->cliente?->ruta_codigo ?: '-' }}
-                                @if($cobranza->venta?->cliente?->company_name)
-                                    | Empresa: {{ $cobranza->venta->cliente->company_name }}
+                                Codigo ruta: {{ $cobranza->ruta_codigo ?: '-' }}
+                                @if($cobranza->empresa)
+                                    | Empresa: {{ $cobranza->empresa }}
                                 @endif
-                                @if($cobranza->venta?->cliente?->telefono)
-                                    | Tel: {{ $cobranza->venta->cliente->telefono }}
+                                @if($cobranza->telefono)
+                                    | Tel: {{ $cobranza->telefono }}
                                 @endif
                             </div>
                             <div class="help route-sale-meta">
-                                Venta: {{ $cobranza->venta?->numero ?? '-' }}
+                                Tipo: {{ $cobranza->tipo_label ?? '-' }}
+                                @if(!empty($cobranza->venta_numero))
+                                | Venta: {{ $cobranza->venta_numero }}
+                                @endif
                                 | Fecha cobranza: {{ optional($cobranza->fecha)->format('d/m/Y') }}
-                                | Almacen: {{ $cobranza->venta?->almacen?->nombre ?? '-' }}
+                                @if(!empty($cobranza->almacen_nombre))
+                                | Almacen: {{ $cobranza->almacen_nombre }}
+                                @endif
                                 | Metodo: {{ $cobranza->metodo ?: '-' }}
                             </div>
                         </div>
 
                         <div class="route-sale-totals route-sale-totals-flat">
                             <div><span>Monto cobrado</span><strong>Bs {{ number_format((float) $cobranza->monto, 2) }}</strong></div>
-                            <div><span>Saldo actual</span><strong>Bs {{ number_format((float) ($cobranza->venta?->saldo ?? 0), 2) }}</strong></div>
+                            <div><span>Referencia</span><strong>{{ $cobranza->tipo_label ?? '-' }}</strong></div>
                             <div><span>Observacion</span><strong>{{ $cobranza->observacion ?: '-' }}</strong></div>
                         </div>
                     </article>
@@ -688,3 +946,4 @@
 })();
 </script>
 @endsection
+

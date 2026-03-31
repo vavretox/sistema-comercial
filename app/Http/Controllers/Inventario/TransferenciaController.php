@@ -46,6 +46,57 @@ class TransferenciaController extends Controller
             ->paginate(15)
             ->withQueryString();
 
+        $resumen = [
+            'total' => (clone Transferencia::query()
+                ->when($estado !== '', fn ($query) => $query->where('estado', $estado))
+                ->when($almacenId > 0, fn ($query) => $query->where(function ($sub) use ($almacenId) {
+                    $sub->where('almacen_origen_id', $almacenId)
+                        ->orWhere('almacen_destino_id', $almacenId);
+                }))
+                ->when($q !== '', function ($query) use ($q) {
+                    $query->where(function ($sub) use ($q) {
+                        $sub->where('numero', 'like', "%{$q}%")
+                            ->orWhere('observacion', 'like', "%{$q}%");
+                    });
+                }))->count(),
+            'borrador' => (clone Transferencia::query()
+                ->where('estado', 'borrador')
+                ->when($almacenId > 0, fn ($query) => $query->where(function ($sub) use ($almacenId) {
+                    $sub->where('almacen_origen_id', $almacenId)
+                        ->orWhere('almacen_destino_id', $almacenId);
+                }))
+                ->when($q !== '', function ($query) use ($q) {
+                    $query->where(function ($sub) use ($q) {
+                        $sub->where('numero', 'like', "%{$q}%")
+                            ->orWhere('observacion', 'like', "%{$q}%");
+                    });
+                }))->count(),
+            'confirmada' => (clone Transferencia::query()
+                ->where('estado', 'confirmada')
+                ->when($almacenId > 0, fn ($query) => $query->where(function ($sub) use ($almacenId) {
+                    $sub->where('almacen_origen_id', $almacenId)
+                        ->orWhere('almacen_destino_id', $almacenId);
+                }))
+                ->when($q !== '', function ($query) use ($q) {
+                    $query->where(function ($sub) use ($q) {
+                        $sub->where('numero', 'like', "%{$q}%")
+                            ->orWhere('observacion', 'like', "%{$q}%");
+                    });
+                }))->count(),
+            'anulada' => (clone Transferencia::query()
+                ->where('estado', 'anulada')
+                ->when($almacenId > 0, fn ($query) => $query->where(function ($sub) use ($almacenId) {
+                    $sub->where('almacen_origen_id', $almacenId)
+                        ->orWhere('almacen_destino_id', $almacenId);
+                }))
+                ->when($q !== '', function ($query) use ($q) {
+                    $query->where(function ($sub) use ($q) {
+                        $sub->where('numero', 'like', "%{$q}%")
+                            ->orWhere('observacion', 'like', "%{$q}%");
+                    });
+                }))->count(),
+        ];
+
         $ids = $transferencias->getCollection()->pluck('id')->all();
         $movs = Kardex::query()
             ->with(['producto', 'almacen'])
@@ -61,7 +112,8 @@ class TransferenciaController extends Controller
             'q',
             'almacenId',
             'estado',
-            'almacenes'
+            'almacenes',
+            'resumen'
         ));
     }
 
@@ -71,7 +123,7 @@ class TransferenciaController extends Controller
         $productos = Producto::query()
             ->where('estado', 'activo')
             ->orderBy('nombre')
-            ->get(['id', 'sku', 'nombre', 'unidad_medida_id'])
+            ->get(['id', 'codigo', 'nombre', 'unidad_medida_id'])
             ->load('unidadMedida');
 
         $stocks = StockAlmacen::query()
@@ -177,5 +229,6 @@ class TransferenciaController extends Controller
             ->with('warning', 'Eliminacion de transferencias no habilitada.');
     }
 }
+
 
 

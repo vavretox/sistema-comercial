@@ -27,6 +27,7 @@
                 <th>Ruta</th>
                 <th>Empresa</th>
                 <th>Telefono</th>
+                <th>Tipo</th>
                 <th>Venta</th>
                 <th>Almacen</th>
                 <th>Metodo</th>
@@ -38,19 +39,20 @@
             @forelse($cobranzas as $cobranza)
                 <tr>
                     <td>{{ optional($cobranza->fecha)->format('Y-m-d') }}</td>
-                    <td>{{ $cobranza->venta?->cliente?->nombre ?? '' }}</td>
-                    <td>{{ $cobranza->venta?->cliente?->ruta_codigo ?? '' }}</td>
-                    <td>{{ $cobranza->venta?->cliente?->company_name ?? '' }}</td>
-                    <td>{{ $cobranza->venta?->cliente?->telefono ?? '' }}</td>
-                    <td>{{ $cobranza->venta?->numero ?? '' }}</td>
-                    <td>{{ $cobranza->venta?->almacen?->nombre ?? '' }}</td>
+                    <td>{{ $cobranza->cliente_nombre ?? '' }}</td>
+                    <td>{{ $cobranza->ruta_codigo ?? '' }}</td>
+                    <td>{{ $cobranza->empresa ?? '' }}</td>
+                    <td>{{ $cobranza->telefono ?? '' }}</td>
+                    <td>{{ $cobranza->tipo_label ?? '' }}</td>
+                    <td>{{ $cobranza->venta_numero ?? '' }}</td>
+                    <td>{{ $cobranza->almacen_nombre ?? '' }}</td>
                     <td>{{ $cobranza->metodo ?? '' }}</td>
                     <td>{{ number_format((float) $cobranza->monto, 2, '.', '') }}</td>
                     <td>{{ $cobranza->observacion ?? '' }}</td>
                 </tr>
             @empty
                 <tr>
-                    <td colspan="10">Sin registros.</td>
+                    <td colspan="11">Sin registros.</td>
                 </tr>
             @endforelse
         </tbody>

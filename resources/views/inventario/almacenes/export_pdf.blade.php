@@ -25,7 +25,7 @@
         <thead>
             <tr>
                 @if(in_array('almacen', $columns, true))<th>Almacen</th>@endif
-                @if(in_array('sku', $columns, true))<th>SKU</th>@endif
+                @if(in_array('codigo', $columns, true))<th>CODIGO</th>@endif
                 @if(in_array('nombre', $columns, true))<th>Producto</th>@endif
                 @if(in_array('categoria', $columns, true))<th>Categoria</th>@endif
                 @if(in_array('unidad', $columns, true))<th>Unidad</th>@endif
@@ -41,7 +41,7 @@
                 @endphp
                 <tr>
                     @if(in_array('almacen', $columns, true))<td>{{ $almacenSeleccionado?->nombre ?? '-' }}</td>@endif
-                    @if(in_array('sku', $columns, true))<td>{{ $row->sku }}</td>@endif
+                    @if(in_array('codigo', $columns, true))<td>{{ $row->codigo ?? '-' }}</td>@endif
                     @if(in_array('nombre', $columns, true))<td>{{ $row->nombre }}</td>@endif
                     @if(in_array('categoria', $columns, true))<td>{{ $row->categoria?->nombre ?? '-' }}</td>@endif
                     @if(in_array('unidad', $columns, true))<td>{{ $row->unidadMedida?->abreviatura ?? '-' }}</td>@endif

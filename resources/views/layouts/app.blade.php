@@ -135,8 +135,11 @@
             grid-template-rows: auto minmax(0, 1fr);
             overflow: visible;
         }
-        .topbar { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); background: var(--topbar-bg); backdrop-filter: blur(8px); position:sticky; top:0; z-index:20; }
-        .top-nav { display:flex; flex-wrap:wrap; gap:8px; }
+        .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px; border-bottom:1px solid var(--line); background: var(--topbar-bg); backdrop-filter: blur(8px); position:sticky; top:0; z-index:20; }
+        .topbar-context { display:grid; gap:2px; min-width:120px; }
+        .topbar-area { font-weight:700; line-height:1.1; }
+        .topbar-role { color: var(--muted); font-size:12px; }
+        .top-nav { display:flex; flex-wrap:wrap; gap:8px; flex:1; }
         .top-nav a { color: var(--topnav-link); padding:8px 10px; border:1px solid transparent; border-radius:10px; background: rgba(255,255,255,.02); font-size:14px; }
         .top-nav a:hover, .top-nav a.active { background: rgba(59,130,246,.12); border-color: rgba(59,130,246,.22); color: var(--text); }
         .top-actions { display:flex; align-items:center; gap:8px; }
@@ -529,14 +532,27 @@
         $companyLogo = (string) ($systemSettings['logo_path'] ?? '');
         $companyShort = strtoupper(substr(trim($companyName) !== '' ? $companyName : 'SC', 0, 2));
         $isActive = fn ($patterns) => collect((array) $patterns)->contains(fn ($p) => request()->routeIs($p));
+        $userType = strtoupper((string) ($user?->user_type ?? 'OPERADOR'));
         $menuConfigured = ! is_null($user?->menu_permissions);
         $menuAllowed = collect((array) ($user?->menu_permissions ?? []));
+        if ($userType === 'DISTRIBUIDOR') {
+            $menuAllowed = $menuAllowed->reject(fn ($permission) => $permission === 'rutas')->values();
+        }
         $isAdminUser = strtoupper((string) ($user?->user_type ?? '')) === 'ADMINISTRADOR'
             || ($user?->hasRole('Administrador') ?? false)
             || ($user?->hasRole('ADMINISTRADOR') ?? false);
         $isVendorUser = strtoupper((string) ($user?->user_type ?? '')) === 'VENDEDOR'
+            || strtoupper((string) ($user?->user_type ?? '')) === 'DISTRIBUIDOR'
             || ($user?->hasRole('Vendedor') ?? false)
             || ($user?->hasRole('VENDEDOR') ?? false);
+        $typeLabel = match ($userType) {
+            'ADMINISTRADOR' => 'Administrador',
+            'VENDEDOR' => 'Vendedor',
+            'DISTRIBUIDOR' => 'Vendedor ruta',
+            'ALMACENES' => 'Almacenes',
+            'PERSONALIZADO' => (string) ($user?->custom_user_type ?: 'Personalizado'),
+            default => 'Operador',
+        };
         $canMenu = function (string $key, array $legacyKeys = []) use ($isAdminUser, $menuAllowed, $menuConfigured) {
             if ($isAdminUser) {
                 return true;
@@ -552,6 +568,60 @@
             }
 
             return collect($legacyKeys)->contains(fn ($legacyKey) => $menuAllowed->contains($legacyKey));
+        };
+        $quickLinks = collect(match ($userType) {
+            'ADMINISTRADOR' => [
+                ['show' => $canMenu('dashboard'), 'label' => 'Dashboard', 'route' => route('dashboard'), 'active' => $isActive('dashboard')],
+                ['show' => $canMenu('inventario_stock'), 'label' => 'Inventario', 'route' => route('inventario.stock.index'), 'active' => $isActive('inventario.stock.*')],
+                ['show' => $canMenu('compras'), 'label' => 'Compras', 'route' => route('compras.compras.index'), 'active' => $isActive('compras.compras.*')],
+                ['show' => $canMenu('ventas'), 'label' => 'Ventas', 'route' => route('ventas.ventas.index'), 'active' => $isActive('ventas.ventas.*')],
+                ['show' => $canMenu('reportes'), 'label' => 'Reportes', 'route' => route('reportes.index'), 'active' => $isActive('reportes.*')],
+            ],
+            'VENDEDOR' => [
+                ['show' => $canMenu('dashboard'), 'label' => 'Dashboard', 'route' => route('dashboard'), 'active' => $isActive('dashboard')],
+                ['show' => $canMenu('ventas'), 'label' => 'Ventas', 'route' => route('ventas.ventas.index'), 'active' => $isActive('ventas.ventas.*')],
+                ['show' => $canMenu('cobranzas', ['ventas']), 'label' => 'Cobranzas', 'route' => route('ventas.cobranzas.index'), 'active' => $isActive('ventas.cobranzas.*')],
+                ['show' => $canMenu('ventas_ruta', ['comercial_ruta']), 'label' => 'Ruta movil', 'route' => route('ventas.ruta.index'), 'active' => $isActive('ventas.ruta.*')],
+                ['show' => $canMenu('ruta_cobranzas', ['comercial_ruta']), 'label' => 'Cobros ruta', 'route' => route('ventas.ruta-cobranzas.index'), 'active' => $isActive('ventas.ruta-cobranzas.*')],
+            ],
+            'DISTRIBUIDOR' => [
+                ['show' => $canMenu('dashboard'), 'label' => 'Dashboard', 'route' => route('dashboard'), 'active' => $isActive('dashboard')],
+                ['show' => $canMenu('ruta_clientes', ['comercial_ruta']), 'label' => 'Clientes ruta', 'route' => route('ventas.ruta-clientes.create'), 'active' => $isActive('ventas.ruta-clientes.*')],
+                ['show' => $canMenu('ventas_ruta', ['comercial_ruta']), 'label' => 'Ruta movil', 'route' => route('ventas.ruta.index'), 'active' => $isActive('ventas.ruta.*')],
+                ['show' => $canMenu('ruta_cobranzas', ['comercial_ruta']), 'label' => 'Cobros ruta', 'route' => route('ventas.ruta-cobranzas.index'), 'active' => $isActive('ventas.ruta-cobranzas.*')],
+            ],
+            'ALMACENES' => [
+                ['show' => $canMenu('dashboard'), 'label' => 'Dashboard', 'route' => route('dashboard'), 'active' => $isActive('dashboard')],
+                ['show' => $canMenu('inventario_productos'), 'label' => 'Productos', 'route' => route('inventario.productos.index'), 'active' => $isActive('inventario.productos.*')],
+                ['show' => $canMenu('inventario_stock'), 'label' => 'Stock', 'route' => route('inventario.stock.index'), 'active' => $isActive('inventario.stock.*')],
+                ['show' => $canMenu('inventario_kardex'), 'label' => 'Kardex', 'route' => route('inventario.kardex.index'), 'active' => $isActive('inventario.kardex.*')],
+                ['show' => $canMenu('compras'), 'label' => 'Compras', 'route' => route('compras.compras.index'), 'active' => $isActive('compras.compras.*')],
+            ],
+            default => [
+                ['show' => $canMenu('dashboard'), 'label' => 'Dashboard', 'route' => route('dashboard'), 'active' => $isActive('dashboard')],
+                ['show' => $canMenu('inventario_stock'), 'label' => 'Inventario', 'route' => route('inventario.stock.index'), 'active' => $isActive('inventario.stock.*')],
+                ['show' => $canMenu('compras'), 'label' => 'Compras', 'route' => route('compras.compras.index'), 'active' => $isActive('compras.compras.*')],
+                ['show' => $canMenu('ventas'), 'label' => 'Ventas', 'route' => route('ventas.ventas.index'), 'active' => $isActive('ventas.ventas.*')],
+                ['show' => $canMenu('cobranzas', ['ventas']), 'label' => 'Cobranzas', 'route' => route('ventas.cobranzas.index'), 'active' => $isActive('ventas.cobranzas.*')],
+            ],
+        })->filter(fn ($link) => $link['show'])->take(5)->values();
+        $currentArea = match (true) {
+            request()->routeIs('dashboard') => 'Inicio',
+            request()->routeIs('inventario.*') => 'Inventario',
+            request()->routeIs('compras.*') => 'Compras',
+            request()->routeIs('ventas.ventas.*') => 'Ventas',
+            request()->routeIs('ventas.devoluciones.*') => 'Cambios y devoluciones',
+            request()->routeIs('ventas.cobranzas.*') => 'Cobranzas',
+            request()->routeIs('ventas.ruta*') || request()->routeIs('ventas.rutas.*') => 'Ruta',
+            request()->routeIs('pedidos.*') => 'Pedidos',
+            request()->routeIs('comercial.clientes.*') => 'Clientes',
+            request()->routeIs('comercial.proveedores.*') => 'Proveedores',
+            request()->routeIs('comercial.distribucion.*') => 'Distribucion',
+            request()->routeIs('caja.*') => 'Caja',
+            request()->routeIs('reportes.*') => 'Reportes',
+            request()->routeIs('usuarios.*') => 'Usuarios',
+            request()->routeIs('configuracion.*') => 'Configuracion',
+            default => 'Modulo',
         };
     @endphp
     <div class="app-shell">
@@ -569,7 +639,7 @@
             <div class="user-panel">
                 <div class="avatar">{{ strtoupper(substr($user->display_name ?? $user->name ?? $user->email ?? 'U', 0, 1)) }}</div>
                 <div class="user-name">{{ $user->display_name ?? $user->name ?? 'Usuario' }}</div>
-                <div class="user-role">{{ $user?->getRoleNames()->first() ?? 'Administrador' }}</div>
+                <div class="user-role">{{ $typeLabel }}</div>
             </div>
 
             <div class="menu-section">
@@ -637,32 +707,14 @@
 
         <div class="main">
             <header class="topbar">
-                <nav class="top-nav">
-                    @if($canMenu('dashboard'))<a class="{{ $isActive('dashboard') ? 'active' : '' }}" href="{{ route('dashboard') }}">Dashboard</a>@endif
-                    @if(! $isVendorUser)
-                        @if($canMenu('inventario_productos'))<a class="{{ $isActive('inventario.productos.index') ? 'active' : '' }}" href="{{ route('inventario.productos.index') }}">Productos</a>@endif
-                        @if($canMenu('inventario_productos'))<a class="{{ $isActive('inventario.productos.create') ? 'active' : '' }}" href="{{ route('inventario.productos.create') }}">+ Nuevo Producto</a>@endif
-                        @if($canMenu('inventario_kardex'))<a class="{{ $isActive('inventario.kardex.*') ? 'active' : '' }}" href="{{ route('inventario.kardex.index') }}">Kardex</a>@endif
-                        @if($canMenu('compras'))<a class="{{ $isActive('compras.compras.index') ? 'active' : '' }}" href="{{ route('compras.compras.index') }}">Compras</a>@endif
-                        @if($canMenu('compras_solicitudes'))<a class="{{ $isActive('compras.solicitudes.*') ? 'active' : '' }}" href="{{ route('compras.solicitudes.index') }}">Solicitudes</a>@endif
-                        @if($canMenu('compras'))<a class="{{ $isActive('compras.compras.create') ? 'active' : '' }}" href="{{ route('compras.compras.create') }}">Nueva Compra</a>@endif
-                        @if($canMenu('comercial_proveedores'))<a class="{{ $isActive('comercial.proveedores.*') ? 'active' : '' }}" href="{{ route('comercial.proveedores.index') }}">Proveedores</a>@endif
-                        @if($canMenu('reportes'))<a class="{{ $isActive('reportes.ventas') ? 'active' : '' }}" href="{{ route('reportes.ventas') }}">Tablero ventas</a>@endif
-                        @if($canMenu('ventas'))<a class="{{ $isActive('ventas.ventas.index') ? 'active' : '' }}" href="{{ route('ventas.ventas.index') }}">Ventas</a>@endif
-                        @if($canMenu('ventas'))<a class="{{ $isActive('ventas.devoluciones.*') ? 'active' : '' }}" href="{{ route('ventas.devoluciones.index') }}">Cambios y devoluciones</a>@endif
-                        @if($canMenu('ventas'))<a class="{{ $isActive('ventas.cobranzas.*') ? 'active' : '' }}" href="{{ route('ventas.cobranzas.index') }}">Cobranzas</a>@endif
-                        @if($canMenu('comercial_clientes'))<a class="{{ $isActive('comercial.clientes.*') ? 'active' : '' }}" href="{{ route('comercial.clientes.index') }}">Clientes</a>@endif
-                        @if($canMenu('comercial_distribucion'))<a class="{{ $isActive('comercial.distribucion.*') ? 'active' : '' }}" href="{{ route('comercial.distribucion.index') }}">Distribucion</a>@endif
-                    @endif
-                    @if($canMenu('comercial_ruta'))<a class="{{ $isActive('ventas.ruta-clientes.*') ? 'active' : '' }}" href="{{ route('ventas.ruta-clientes.create') }}">Clientes ruta</a>@endif
-                    @if($canMenu('comercial_ruta'))<a class="{{ $isActive('ventas.rutas.*') ? 'active' : '' }}" href="{{ route('ventas.rutas.index') }}">Rutas</a>@endif
-                    @if($canMenu('comercial_ruta'))<a class="{{ $isActive('ventas.ruta-planificacion.*') ? 'active' : '' }}" href="{{ route('ventas.ruta-planificacion.index') }}">Planificacion</a>@endif
-                    @if($canMenu('comercial_ruta'))<a class="{{ $isActive('ventas.ruta.*') ? 'active' : '' }}" href="{{ route('ventas.ruta.index') }}">Ruta movil</a>@endif
-                    @if($canMenu('comercial_ruta'))<a class="{{ $isActive('ventas.ruta-cobranzas.*') ? 'active' : '' }}" href="{{ route('ventas.ruta-cobranzas.index') }}">Cobranzas ruta</a>@endif
-                    @if(! $isVendorUser)
-                        @if($canMenu('caja'))<a class="{{ $isActive('caja.*') ? 'active' : '' }}" href="{{ route('caja.index') }}">Caja</a>@endif
-                        @if($canMenu('reportes'))<a class="{{ $isActive('reportes.*') ? 'active' : '' }}" href="{{ route('reportes.index') }}">Reportes</a>@endif
-                    @endif
+                <div class="topbar-context">
+                    <div class="topbar-area">{{ $currentArea }}</div>
+                    <div class="topbar-role">{{ $typeLabel }}</div>
+                </div>
+                <nav class="top-nav" aria-label="Accesos rapidos">
+                    @foreach($quickLinks as $link)
+                        <a class="{{ $link['active'] ? 'active' : '' }}" href="{{ $link['route'] }}">{{ $link['label'] }}</a>
+                    @endforeach
                 </nav>
                 <div class="top-actions">
                     <button

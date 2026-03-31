@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Ventas;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\Ventas\Cliente;
-use App\Models\Ventas\RutaClienteProgramacion;
 use App\Models\Ventas\RutaVenta;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -116,71 +115,6 @@ class RutaController extends Controller
         return redirect()->route('ventas.rutas.index')->with('success', 'Ruta eliminada.');
     }
 
-    public function storeProgramacion(Request $request, RutaVenta $ruta): RedirectResponse
-    {
-        $data = $request->validate([
-            'cliente_id' => ['required', 'integer', 'exists:clientes,id'],
-            'programado_para' => ['required', 'date'],
-            'hora_estimada' => ['nullable', 'date_format:H:i'],
-            'orden' => ['nullable', 'integer', 'min:0'],
-            'notas' => ['nullable', 'string', 'max:255'],
-        ]);
-
-        $cliente = Cliente::query()->find((int) $data['cliente_id']);
-        if (! $cliente || (int) ($cliente->ruta_venta_id ?? 0) !== (int) $ruta->id) {
-            return back()->with('warning', 'El cliente seleccionado no pertenece a esta ruta.');
-        }
-
-        RutaClienteProgramacion::create([
-            'ruta_venta_id' => $ruta->id,
-            'cliente_id' => $cliente->id,
-            'vendedor_id' => $ruta->vendedor_id,
-            'programado_para' => $data['programado_para'],
-            'hora_estimada' => $data['hora_estimada'] ?: null,
-            'orden' => (int) ($data['orden'] ?? 0),
-            'notas' => trim((string) ($data['notas'] ?? '')) ?: null,
-            'estado' => 'pendiente',
-        ]);
-
-        return redirect()->route('ventas.rutas.show', $ruta)->with('success', 'Visita programada correctamente.');
-    }
-
-    public function updateProgramacion(Request $request, RutaVenta $ruta, RutaClienteProgramacion $programacion): RedirectResponse
-    {
-        if ((int) $programacion->ruta_venta_id !== (int) $ruta->id) {
-            return back()->with('warning', 'La programacion no pertenece a esta ruta.');
-        }
-
-        $data = $request->validate([
-            'programado_para' => ['nullable', 'date'],
-            'hora_estimada' => ['nullable', 'date_format:H:i'],
-            'orden' => ['nullable', 'integer', 'min:0'],
-            'notas' => ['nullable', 'string', 'max:255'],
-            'estado' => ['nullable', 'in:' . implode(',', RutaClienteProgramacion::estadosDisponibles())],
-        ]);
-
-        $programacion->update([
-            'programado_para' => $data['programado_para'] ?? $programacion->programado_para,
-            'hora_estimada' => array_key_exists('hora_estimada', $data) ? ($data['hora_estimada'] ?: null) : $programacion->hora_estimada,
-            'orden' => (int) ($data['orden'] ?? $programacion->orden),
-            'notas' => array_key_exists('notas', $data) ? (trim((string) ($data['notas'] ?? '')) ?: null) : $programacion->notas,
-            'estado' => $data['estado'] ?? $programacion->estado,
-        ]);
-
-        return redirect()->route('ventas.rutas.show', $ruta)->with('success', 'Programacion actualizada correctamente.');
-    }
-
-    public function destroyProgramacion(RutaVenta $ruta, RutaClienteProgramacion $programacion): RedirectResponse
-    {
-        if ((int) $programacion->ruta_venta_id !== (int) $ruta->id) {
-            return back()->with('warning', 'La programacion no pertenece a esta ruta.');
-        }
-
-        $programacion->delete();
-
-        return redirect()->route('ventas.rutas.show', $ruta)->with('success', 'Programacion eliminada.');
-    }
-
     private function validateRuta(Request $request, ?RutaVenta $ruta = null): array
     {
         $id = $ruta?->id;
@@ -200,7 +134,7 @@ class RutaController extends Controller
     private function vendedoresDisponibles(?RutaVenta $ruta = null)
     {
         $query = User::query()
-            ->where('user_type', 'VENDEDOR')
+            ->whereIn('user_type', ['VENDEDOR', 'DISTRIBUIDOR'])
             ->orderBy('first_name')
             ->orderBy('last_name');
 

@@ -42,7 +42,7 @@
                         @php
                             $val = match($c) {
                                 'id' => (string) $p->id,
-                                'sku' => (string) $p->sku,
+                                'codigo' => (string) ($p->codigo ?? ''),
                                 'nombre' => (string) $p->nombre,
                                 'codigo_barras' => (string) ($p->codigo_barras ?? ''),
                                 'categoria' => (string) ($p->categoria->nombre ?? ''),
@@ -68,3 +68,7 @@
     @include('configuracion.pdf_footer')
 </body>
 </html>
+
+
+
+

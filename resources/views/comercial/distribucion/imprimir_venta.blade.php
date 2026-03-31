@@ -48,7 +48,7 @@
         <thead>
             <tr>
                 <th>Producto</th>
-                <th>SKU</th>
+                <th>Codigo</th>
                 <th>Cantidad</th>
                 <th>Precio unitario</th>
                 <th>Subtotal</th>
@@ -58,7 +58,7 @@
             @foreach($venta->detalles as $detalle)
                 <tr>
                     <td>{{ $detalle->producto?->nombre ?? 'Producto eliminado' }}</td>
-                    <td>{{ $detalle->producto?->sku ?: '-' }}</td>
+                    <td>{{ $detalle->producto?->codigo ?: '-' }}</td>
                     <td>{{ number_format((float) $detalle->cantidad, 2) }}</td>
                     <td>Bs {{ number_format((float) $detalle->precio_unitario, 2) }}</td>
                     <td>Bs {{ number_format((float) $detalle->subtotal, 2) }}</td>

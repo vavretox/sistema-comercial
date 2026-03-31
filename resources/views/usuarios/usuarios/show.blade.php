@@ -6,12 +6,17 @@
         <h1>{{ $usuario->display_name }}</h1>
         <div class="actions">
             <a class="btn" href="{{ route('usuarios.edit', $usuario) }}">Editar</a>
+            <a class="btn" href="{{ route('usuarios.duplicate', $usuario) }}">Duplicar</a>
+            <form method="POST" action="{{ route('usuarios.reset-password', $usuario) }}" onsubmit="return confirm('¿Restablecer contrasena temporal para este usuario?');" style="display:inline;">
+                @csrf
+                <button class="btn" type="submit">Reset clave</button>
+            </form>
             <a class="btn" href="{{ route('usuarios.index') }}">Volver</a>
         </div>
     </div>
 
     <div class="grid grid-3" style="margin-top:12px;">
-        <div><strong>Tipo:</strong><div>{{ $usuario->user_type ?: '-' }}</div></div>
+        <div><strong>Tipo:</strong><div>{{ $typeLabel }}</div></div>
         <div><strong>Estado:</strong><div>{{ ucfirst($usuario->status ?? 'activo') }}</div></div>
         <div><strong>CI:</strong><div>{{ $usuario->ci ?: '-' }}</div></div>
         <div><strong>Nombres:</strong><div>{{ $usuario->first_name ?: '-' }}</div></div>
@@ -46,33 +51,25 @@
     </div>
 
     <div style="margin-top:12px;">
-        <strong>Acceso de menu:</strong>
-        @php $granted = collect($usuario->menu_permissions ?? []); @endphp
+        <strong>Modulos asignados:</strong>
         <div class="stack-14" style="margin-top:8px;">
-            @foreach($menuSections as $section)
+            @forelse($profileModules as $section)
                 <div class="menu-section-card">
                     <div>
                         <strong>{{ $section['title'] }}</strong>
-                        <div class="help">{{ $section['description'] ?? '' }}</div>
                     </div>
                     <div class="grid grid-3">
                         @foreach(($section['items'] ?? []) as $item)
-                            @php
-                                $key = $item['key'] ?? null;
-                                $enabled = (bool) ($item['enabled'] ?? false);
-                                $future = (bool) ($item['future'] ?? false);
-                                $allowed = $enabled && $key ? $granted->contains($key) : false;
-                            @endphp
-                            <div class="check-card {{ $enabled ? '' : 'check-card-future' }}">
-                                <span>{{ $item['label'] }}</span>
-                                <span class="badge {{ $future ? 'badge-off' : ($allowed ? 'badge-ok' : 'badge-off') }}">
-                                    {{ $future ? 'Proximo' : ($allowed ? 'Permitido' : 'No') }}
-                                </span>
+                            <div class="check-card">
+                                <span>{{ $item }}</span>
+                                <span class="badge badge-ok">Activo</span>
                             </div>
                         @endforeach
                     </div>
                 </div>
-            @endforeach
+            @empty
+                <div class="help">Sin modulos asignados.</div>
+            @endforelse
         </div>
     </div>
 
@@ -93,9 +90,6 @@
         background: rgba(255,255,255,.02);
         display: grid;
         gap: 12px;
-    }
-    .check-card-future {
-        opacity: .72;
     }
 </style>
 @endsection

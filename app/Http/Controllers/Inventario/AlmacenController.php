@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Inventario;
 
+use App\Http\Controllers\Concerns\InteractsWithSimpleSheets;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Inventario\StoreAlmacenRequest;
 use App\Models\Inventario\Producto;
@@ -20,6 +21,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AlmacenController extends Controller
 {
+    use InteractsWithSimpleSheets;
+
     public function __construct(
         private readonly StockService $stockService,
     ) {
@@ -87,7 +90,7 @@ class AlmacenController extends Controller
             ->when($q !== '', function ($query) use ($q) {
                 $query->where(function ($sub) use ($q) {
                     $sub->where('nombre', 'like', "%{$q}%")
-                        ->orWhere('sku', 'like', "%{$q}%")
+                        ->orWhere('codigo', 'like', "%{$q}%")
                         ->orWhere('codigo_barras', 'like', "%{$q}%");
                 });
             })
@@ -156,6 +159,31 @@ class AlmacenController extends Controller
 
         $almacenSeleccionado = $almacenes->firstWhere('id', $almacenId);
         $diasAlertaVencimiento = 30;
+        $resumen = [
+            'productos_visibles' => (int) $productos->total(),
+            'con_stock' => 0,
+            'stock_total' => 0.0,
+            'por_vencer' => 0,
+        ];
+
+        foreach ($rows as $row) {
+            $stockActual = (float) ($row->stock_actual ?? 0);
+            $resumen['stock_total'] += $stockActual;
+            if ($stockActual > 0.0001) {
+                $resumen['con_stock']++;
+            }
+
+            $vencimiento = $vencimientosPorProducto[$row->id] ?? null;
+            if (! empty($vencimiento['fecha_vencimiento'])) {
+                $diasVencimiento = now()->startOfDay()->diffInDays(
+                    \Illuminate\Support\Carbon::parse($vencimiento['fecha_vencimiento'])->startOfDay(),
+                    false
+                );
+                if ($diasVencimiento >= 0 && $diasVencimiento <= $diasAlertaVencimiento) {
+                    $resumen['por_vencer']++;
+                }
+            }
+        }
 
         return view('inventario.almacenes.stock', compact(
             'productos',
@@ -166,7 +194,8 @@ class AlmacenController extends Controller
             'soloConStock',
             'ingresosPorStock',
             'vencimientosPorProducto',
-            'diasAlertaVencimiento'
+            'diasAlertaVencimiento',
+            'resumen'
         ));
     }
 
@@ -227,7 +256,7 @@ class AlmacenController extends Controller
     public function plantillaImportacionStock(): Response
     {
         $filename = 'plantilla_inventario_importacion.xlsx';
-        $columns = ['almacen_codigo', 'sku', 'nombre', 'stock_actual'];
+        $columns = ['almacen_codigo', 'codigo', 'nombre', 'stock_actual'];
         $sample = ['ALM-001', 'GOL-1001', 'CARAMELO MENTA', '125.0000'];
         $sheetXml = $this->buildXlsxSheetXml([$columns, $sample]);
 
@@ -328,7 +357,7 @@ class AlmacenController extends Controller
                 'archivo_importacion' => 'Falta la columna obligatoria de almacen (almacen_codigo o almacen). Descarga y usa la plantilla.',
             ]);
         }
-        foreach (['sku', 'nombre', 'stock_actual'] as $required) {
+        foreach (['codigo', 'nombre', 'stock_actual'] as $required) {
             if (! in_array($required, $headers, true)) {
                 return back()->withErrors([
                     'archivo_importacion' => "Falta la columna obligatoria: {$required}. Descarga y usa la plantilla.",
@@ -340,7 +369,7 @@ class AlmacenController extends Controller
         if (count($productosNoEncontrados) > 0) {
             $ejemplos = array_slice($productosNoEncontrados, 0, 5);
             $detalle = implode(' | ', array_map(
-                fn ($e) => "L{$e['line']}: SKU {$e['sku']} ({$e['nombre']})",
+                fn ($e) => "L{$e['line']}: Codigo {$e['codigo']} ({$e['nombre']})",
                 $ejemplos
             ));
 
@@ -377,13 +406,13 @@ class AlmacenController extends Controller
 
                 $almacenRef = (string) ($row['almacen_codigo'] ?? ($row['almacen'] ?? ($row['almacen_nombre'] ?? '')));
                 $almacenRef = Str::upper(trim($almacenRef));
-                $sku = Str::upper(preg_replace('/\s+/', '', (string) ($row['sku'] ?? '')));
+                $codigo = Str::upper(preg_replace('/\s+/', '', (string) ($row['codigo'] ?? '')));
                 $nombre = $this->normalizarTextoComparacion((string) ($row['nombre'] ?? ''));
                 $stockRaw = (string) ($row['stock_actual'] ?? '');
                 $stockNuevo = $this->toDecimal($stockRaw);
 
-                if ($almacenRef === '' || $sku === '' || $nombre === '') {
-                    $errores[] = "Linea {$line}: almacen, sku y nombre son obligatorios.";
+                if ($almacenRef === '' || $codigo === '' || $nombre === '') {
+                    $errores[] = "Linea {$line}: almacen, codigo y nombre son obligatorios.";
                     continue;
                 }
                 if ($stockNuevo === null || $stockNuevo < 0) {
@@ -405,15 +434,17 @@ class AlmacenController extends Controller
                     continue;
                 }
 
-                $producto = Producto::query()->where('sku', $sku)->first();
+                $producto = Producto::query()
+                    ->where('codigo', $codigo)
+                    ->first();
                 if (! $producto) {
-                    $errores[] = "Linea {$line}: SKU {$sku} no existe en productos.";
+                    $errores[] = "Linea {$line}: Codigo {$codigo} no existe en productos.";
                     continue;
                 }
 
                 $nombreDb = $this->normalizarTextoComparacion((string) $producto->nombre);
                 if ($nombre !== $nombreDb) {
-                    $errores[] = "Linea {$line}: SKU {$sku} no coincide con nombre de productos.";
+                    $errores[] = "Linea {$line}: Codigo {$codigo} no coincide con nombre de productos.";
                     continue;
                 }
 
@@ -475,14 +506,14 @@ class AlmacenController extends Controller
         $q = trim((string) $request->input('q', ''));
         $almacenId = (int) $request->input('almacen_id', 0);
         $soloConStock = in_array((string) $request->input('solo_con_stock', '0'), ['1', 'true'], true);
-        $allowed = ['almacen', 'sku', 'nombre', 'categoria', 'unidad', 'stock_actual', 'stock_reservado', 'disponible'];
+        $allowed = ['almacen', 'codigo', 'nombre', 'categoria', 'unidad', 'stock_actual', 'stock_reservado', 'disponible'];
         $columns = collect((array) $request->input('columns', []))
             ->map(fn ($c) => (string) $c)
             ->filter(fn ($c) => in_array($c, $allowed, true))
             ->values()
             ->all();
         if (count($columns) === 0) {
-            $columns = ['almacen', 'sku', 'nombre', 'categoria', 'unidad', 'stock_actual'];
+            $columns = ['almacen', 'codigo', 'nombre', 'categoria', 'unidad', 'stock_actual'];
         }
 
         $productos = $this->queryStock($q, $almacenId, $soloConStock)->get();
@@ -502,14 +533,14 @@ class AlmacenController extends Controller
         $q = trim((string) $request->input('q', ''));
         $almacenId = (int) $request->input('almacen_id', 0);
         $soloConStock = in_array((string) $request->input('solo_con_stock', '0'), ['1', 'true'], true);
-        $allowed = ['almacen', 'sku', 'nombre', 'categoria', 'unidad', 'stock_actual', 'stock_reservado', 'disponible'];
+        $allowed = ['almacen', 'codigo', 'nombre', 'categoria', 'unidad', 'stock_actual', 'stock_reservado', 'disponible'];
         $columns = collect((array) $request->input('columns', []))
             ->map(fn ($c) => (string) $c)
             ->filter(fn ($c) => in_array($c, $allowed, true))
             ->values()
             ->all();
         if (count($columns) === 0) {
-            $columns = ['almacen', 'sku', 'nombre', 'categoria', 'unidad', 'stock_actual'];
+            $columns = ['almacen', 'codigo', 'nombre', 'categoria', 'unidad', 'stock_actual'];
         }
 
         $productos = $this->queryStock($q, $almacenId, $soloConStock)->get();
@@ -517,7 +548,7 @@ class AlmacenController extends Controller
 
         $headersMap = [
             'almacen' => 'ALMACEN',
-            'sku' => 'SKU',
+            'codigo' => 'CODIGO',
             'nombre' => 'PRODUCTO',
             'categoria' => 'CATEGORIA',
             'unidad' => 'UNIDAD',
@@ -531,7 +562,7 @@ class AlmacenController extends Controller
             $disp = (float) $row->stock_actual - (float) $row->stock_reservado;
             $data = [
                 'almacen' => (string) ($almacenSeleccionado?->nombre ?? '-'),
-                'sku' => (string) ($row->sku ?? ''),
+                'codigo' => (string) ($row->codigo ?? ''),
                 'nombre' => (string) ($row->nombre ?? ''),
                 'categoria' => (string) ($row->categoria?->nombre ?? '-'),
                 'unidad' => (string) ($row->unidadMedida?->abreviatura ?? '-'),
@@ -594,7 +625,7 @@ class AlmacenController extends Controller
             ->when($q !== '', function ($query) use ($q) {
                 $query->where(function ($sub) use ($q) {
                     $sub->where('nombre', 'like', "%{$q}%")
-                        ->orWhere('sku', 'like', "%{$q}%")
+                        ->orWhere('codigo', 'like', "%{$q}%")
                         ->orWhere('codigo_barras', 'like', "%{$q}%");
                 });
             })
@@ -650,20 +681,20 @@ class AlmacenController extends Controller
 
     private function detectarProductosNoExistentesEnCatalogo(array $records): array
     {
-        $skus = collect($records)
-            ->map(fn ($r) => Str::upper(preg_replace('/\s+/', '', (string) (($r['row']['sku'] ?? '')))))
+        $codigos = collect($records)
+            ->map(fn ($r) => Str::upper(preg_replace('/\s+/', '', (string) (($r['row']['codigo'] ?? '')))))
             ->filter()
             ->unique()
             ->values();
 
-        if ($skus->isEmpty()) {
+        if ($codigos->isEmpty()) {
             return [];
         }
 
         $existentes = Producto::query()
-            ->whereIn('sku', $skus->all())
-            ->pluck('sku')
-            ->map(fn ($sku) => Str::upper((string) $sku))
+            ->whereIn('codigo', $codigos->all())
+            ->pluck('codigo')
+            ->map(fn ($codigo) => Str::upper((string) $codigo))
             ->all();
         $map = array_fill_keys($existentes, true);
 
@@ -671,15 +702,15 @@ class AlmacenController extends Controller
         foreach ($records as $record) {
             $line = (int) ($record['line'] ?? 0);
             $row = (array) ($record['row'] ?? []);
-            $sku = Str::upper(preg_replace('/\s+/', '', (string) ($row['sku'] ?? '')));
+            $codigo = Str::upper(preg_replace('/\s+/', '', (string) ($row['codigo'] ?? '')));
             $nombre = $this->normalizarTextoComparacion((string) ($row['nombre'] ?? ''));
-            if ($sku === '') {
+            if ($codigo === '') {
                 continue;
             }
-            if (! isset($map[$sku])) {
+            if (! isset($map[$codigo])) {
                 $faltantes[] = [
                     'line' => $line,
-                    'sku' => $sku,
+                    'codigo' => $codigo,
                     'nombre' => $nombre !== '' ? $nombre : '-',
                 ];
             }
@@ -688,305 +719,6 @@ class AlmacenController extends Controller
         return $faltantes;
     }
 
-    private function detectarSeparadorCsv(string $headerLine): string
-    {
-        return substr_count($headerLine, ';') > substr_count($headerLine, ',') ? ';' : ',';
-    }
-
-    private function normalizarHeadersCsv(array $headers): array
-    {
-        return array_map(function ($h) {
-            $h = trim((string) $h);
-            $h = strtolower($h);
-            return str_replace([' ', '-'], '_', $h);
-        }, $headers);
-    }
-
-    private function leerRegistrosDesdeXlsx(string $path): array
-    {
-        $entries = $this->leerEntradasZip($path);
-        if (! isset($entries['xl/worksheets/sheet1.xml'])) {
-            return [[], []];
-        }
-
-        $sharedStrings = [];
-        if (isset($entries['xl/sharedStrings.xml'])) {
-            $sx = @simplexml_load_string($entries['xl/sharedStrings.xml']);
-            if ($sx !== false) {
-                $nodes = $sx->xpath("//*[local-name()='si']");
-                if (is_array($nodes)) {
-                    foreach ($nodes as $si) {
-                        $t = $si->xpath(".//*[local-name()='t']");
-                        $sharedStrings[] = is_array($t) && isset($t[0]) ? (string) $t[0] : '';
-                    }
-                }
-            }
-        }
-
-        $sheet = @simplexml_load_string($entries['xl/worksheets/sheet1.xml']);
-        if ($sheet === false) {
-            return [[], []];
-        }
-
-        $rowNodes = $sheet->xpath("//*[local-name()='sheetData']/*[local-name()='row']");
-        if (! is_array($rowNodes) || count($rowNodes) === 0) {
-            return [[], []];
-        }
-
-        $rows = [];
-        foreach ($rowNodes as $rowNode) {
-            $cells = [];
-            $cellNodes = $rowNode->xpath("./*[local-name()='c']");
-            if (! is_array($cellNodes)) {
-                continue;
-            }
-            foreach ($cellNodes as $cell) {
-                $ref = (string) $cell['r'];
-                $col = preg_replace('/\d+/', '', $ref);
-                $colIndex = $this->columnIndexFromLetter((string) $col);
-                $type = (string) $cell['t'];
-                $value = '';
-                if ($type === 'inlineStr') {
-                    $inline = $cell->xpath("./*[local-name()='is']/*[local-name()='t']");
-                    $value = is_array($inline) && isset($inline[0]) ? (string) $inline[0] : '';
-                } else {
-                    $vNode = $cell->xpath("./*[local-name()='v']");
-                    $raw = is_array($vNode) && isset($vNode[0]) ? (string) $vNode[0] : '';
-                    if ($type === 's') {
-                        $idx = (int) $raw;
-                        $value = $sharedStrings[$idx] ?? '';
-                    } else {
-                        $value = $raw;
-                    }
-                }
-                $cells[$colIndex] = $value;
-            }
-            if (! empty($cells)) {
-                ksort($cells);
-                $rows[] = $cells;
-            }
-        }
-
-        if (count($rows) === 0) {
-            return [[], []];
-        }
-
-        $headerCells = array_shift($rows);
-        $maxIndex = max(array_keys($headerCells));
-        $headerList = [];
-        for ($i = 1; $i <= $maxIndex; $i++) {
-            $headerList[] = $headerCells[$i] ?? '';
-        }
-        $headers = $this->normalizarHeadersCsv($headerList);
-
-        $records = [];
-        $line = 2;
-        foreach ($rows as $cells) {
-            $values = [];
-            for ($i = 1; $i <= count($headers); $i++) {
-                $values[] = $cells[$i] ?? null;
-            }
-            $row = array_combine($headers, $values);
-            if (is_array($row)) {
-                $records[] = ['line' => $line, 'row' => $row];
-            }
-            $line++;
-        }
-
-        return [$headers, $records];
-    }
-
-    private function leerEntradasZip(string $path): array
-    {
-        $bin = @file_get_contents($path);
-        if ($bin === false) {
-            return [];
-        }
-
-        $entries = [];
-        $offset = 0;
-        $length = strlen($bin);
-        while ($offset + 30 <= $length) {
-            $signature = unpack('V', substr($bin, $offset, 4))[1] ?? 0;
-            if ($signature !== 0x04034b50) {
-                break;
-            }
-
-            $header = unpack(
-                'vversion/vflags/vmethod/vtime/vdate/Vcrc/Vcsize/Vusize/vnlen/veflen',
-                substr($bin, $offset + 4, 26)
-            );
-            if (! is_array($header)) {
-                break;
-            }
-
-            $nameStart = $offset + 30;
-            $name = substr($bin, $nameStart, (int) $header['nlen']);
-            $dataStart = $nameStart + (int) $header['nlen'] + (int) $header['eflen'];
-            $csize = (int) $header['csize'];
-            $method = (int) $header['method'];
-            if ($dataStart + $csize > $length) {
-                break;
-            }
-
-            $data = substr($bin, $dataStart, $csize);
-            if ($method === 0) {
-                $content = $data;
-            } elseif ($method === 8) {
-                $content = @gzinflate($data);
-                if ($content === false) {
-                    $content = '';
-                }
-            } else {
-                $content = '';
-            }
-
-            $entries[$name] = $content;
-            $offset = $dataStart + $csize;
-        }
-
-        return $entries;
-    }
-
-    private function columnIndexFromLetter(string $letters): int
-    {
-        $letters = strtoupper(trim($letters));
-        $index = 0;
-        $len = strlen($letters);
-        for ($i = 0; $i < $len; $i++) {
-            $index = ($index * 26) + (ord($letters[$i]) - 64);
-        }
-        return max(1, $index);
-    }
-
-    private function buildXlsxSheetXml(array $rows): string
-    {
-        $rowCount = count($rows);
-        $colCount = 0;
-        foreach ($rows as $row) {
-            $colCount = max($colCount, count($row));
-        }
-        $lastCell = $this->columnLetter(max(1, $colCount)) . max(1, $rowCount);
-
-        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<dimension ref="A1:' . $lastCell . '"/>'
-            . '<sheetViews><sheetView workbookViewId="0"/></sheetViews>'
-            . '<sheetFormatPr defaultRowHeight="15"/>'
-            . '<sheetData>';
-
-        foreach ($rows as $rIndex => $row) {
-            $r = $rIndex + 1;
-            $xml .= '<row r="' . $r . '">';
-            foreach ($row as $cIndex => $value) {
-                $c = $cIndex + 1;
-                $cellRef = $this->columnLetter($c) . $r;
-                $safe = htmlspecialchars((string) $value, ENT_XML1 | ENT_COMPAT, 'UTF-8');
-                $xml .= '<c r="' . $cellRef . '" t="inlineStr"><is><t>' . $safe . '</t></is></c>';
-            }
-            $xml .= '</row>';
-        }
-
-        $xml .= '</sheetData></worksheet>';
-        return $xml;
-    }
-
-    private function columnLetter(int $index): string
-    {
-        $letter = '';
-        while ($index > 0) {
-            $mod = ($index - 1) % 26;
-            $letter = chr(65 + $mod) . $letter;
-            $index = intdiv($index - 1, 26);
-        }
-        return $letter;
-    }
-
-    private function buildZipWithoutExtension(array $files): string
-    {
-        $offset = 0;
-        $localParts = '';
-        $centralParts = '';
-
-        [$dosTime, $dosDate] = $this->dosDateTime();
-
-        foreach ($files as $name => $content) {
-            $name = str_replace('\\', '/', (string) $name);
-            $content = (string) $content;
-            $crc = crc32($content);
-            $size = strlen($content);
-
-            $localHeader = pack(
-                'VvvvvvVVVvv',
-                0x04034b50,
-                20,
-                0,
-                0,
-                $dosTime,
-                $dosDate,
-                $crc,
-                $size,
-                $size,
-                strlen($name),
-                0
-            );
-
-            $localParts .= $localHeader . $name . $content;
-
-            $centralHeader = pack(
-                'VvvvvvvVVVvvvvvVV',
-                0x02014b50,
-                20,
-                20,
-                0,
-                0,
-                $dosTime,
-                $dosDate,
-                $crc,
-                $size,
-                $size,
-                strlen($name),
-                0,
-                0,
-                0,
-                0,
-                0,
-                $offset
-            );
-            $centralParts .= $centralHeader . $name;
-
-            $offset += strlen($localHeader) + strlen($name) + $size;
-        }
-
-        $centralSize = strlen($centralParts);
-        $end = pack(
-            'VvvvvVVv',
-            0x06054b50,
-            0,
-            0,
-            count($files),
-            count($files),
-            $centralSize,
-            $offset,
-            0
-        );
-
-        return $localParts . $centralParts . $end;
-    }
-
-    private function dosDateTime(): array
-    {
-        $dt = now();
-        $year = max(1980, (int) $dt->format('Y'));
-        $month = (int) $dt->format('n');
-        $day = (int) $dt->format('j');
-        $hour = (int) $dt->format('G');
-        $minute = (int) $dt->format('i');
-        $second = (int) $dt->format('s');
-
-        $dosTime = ($hour << 11) | ($minute << 5) | intdiv($second, 2);
-        $dosDate = (($year - 1980) << 9) | ($month << 5) | $day;
-
-        return [$dosTime, $dosDate];
-    }
 }
+
+

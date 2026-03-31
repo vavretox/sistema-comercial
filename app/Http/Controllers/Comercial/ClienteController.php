@@ -2,19 +2,24 @@
 
 namespace App\Http\Controllers\Comercial;
 
+use App\Http\Controllers\Concerns\InteractsWithSimpleSheets;
+use App\Http\Controllers\Concerns\NormalizesComercialValues;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Ventas\StoreClienteRequest;
 use App\Models\Ventas\Cliente;
 use App\Models\Ventas\RutaVenta;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class ClienteController extends Controller
 {
+    use InteractsWithSimpleSheets;
+    use NormalizesComercialValues;
+
     private array $columnasExport = [
         'id' => 'ID',
         'nombre' => 'NOMBRE',
@@ -34,6 +39,7 @@ class ClienteController extends Controller
         'gps_lng' => 'GPS_LNG',
         'gps_referencia' => 'GPS_REFERENCIA',
         'limite_credito' => 'LIMITE_CREDITO',
+        'credito_sin_limite' => 'CREDITO_SIN_LIMITE',
         'deuda_manual' => 'DEUDA_MANUAL',
         'deuda_total' => 'DEUDA_TOTAL',
         'dias_mora' => 'DIAS_MORA',
@@ -85,9 +91,31 @@ class ClienteController extends Controller
         $data = $this->resolverRutaDesdeCodigo($request->validated());
         $cliente = Cliente::create($data);
 
+        if ($request->boolean('create_another')) {
+            return redirect()
+                ->route('comercial.clientes.create')
+                ->with('success', 'Cliente creado correctamente. Ya puedes registrar el siguiente.');
+        }
+
         return redirect()
             ->route('comercial.clientes.show', $cliente)
             ->with('success', 'Cliente creado correctamente.');
+    }
+
+    public function quickStore(StoreClienteRequest $request): JsonResponse
+    {
+        $data = $this->resolverRutaDesdeCodigo($request->validated());
+        $cliente = Cliente::create($data);
+        $cliente->load('rutaVenta:id,codigo,nombre');
+
+        return response()->json([
+            'message' => 'Cliente creado correctamente.',
+            'item' => [
+                'id' => (int) $cliente->id,
+                'nombre' => (string) $cliente->nombre,
+                'ruta_codigo' => (string) ($cliente->ruta_codigo ?: ($cliente->rutaVenta?->codigo ?? '')),
+            ],
+        ], 201);
     }
 
     public function show(Cliente $cliente): View
@@ -158,17 +186,15 @@ class ClienteController extends Controller
     {
         $filename = 'plantilla_clientes_importacion.xlsx';
         $columns = [
-            'nombre', 'first_name', 'last_name', 'tipo_cliente',
+            'nombre', 'tipo_cliente',
             'ruta_venta_id', 'ruta_codigo',
             'ci', 'nit', 'nit_ci', 'company_name',
             'telefono', 'email', 'direccion',
             'gps_lat', 'gps_lng', 'gps_referencia',
-            'limite_credito', 'deuda_manual', 'estado',
+            'limite_credito', 'credito_sin_limite', 'deuda_manual', 'estado',
         ];
         $sample = [
             'JUAN PEREZ',
-            'Juan',
-            'Perez',
             'MINORISTA',
             '',
             'RUTA1',
@@ -182,6 +208,7 @@ class ClienteController extends Controller
             '-16.5000000',
             '-68.1500000',
             'Frente a plaza',
+            '0',
             '0',
             '0',
             'activo',
@@ -247,8 +274,8 @@ class ClienteController extends Controller
             }
         }
 
-        if (! in_array('first_name', $headers, true) || ! in_array('last_name', $headers, true)) {
-            return back()->withErrors(['archivo_importacion' => 'Faltan columnas obligatorias: first_name y last_name.']);
+        if (! in_array('nombre', $headers, true) && ! (in_array('first_name', $headers, true) || in_array('last_name', $headers, true))) {
+            return back()->withErrors(['archivo_importacion' => 'Falta la columna obligatoria: nombre.']);
         }
 
         $errors = [];
@@ -261,18 +288,26 @@ class ClienteController extends Controller
             $line = (int) ($record['line'] ?? 0);
             $row = (array) ($record['row'] ?? []);
 
+            $nombre = $this->nullOrUpper($row['nombre'] ?? null);
             $firstName = $this->nullOrUpper($row['first_name'] ?? null);
             $lastName = $this->nullOrUpper($row['last_name'] ?? null);
-            $nombre = $this->nullOrUpper($row['nombre'] ?? null);
 
-            if (! $firstName && $nombre) {
-                $parts = preg_split('/\s+/', $nombre) ?: [];
-                $firstName = $this->nullOrUpper((string) array_shift($parts));
-                $lastName = $this->nullOrUpper(trim(implode(' ', $parts)));
+            if (! $nombre && ($firstName || $lastName)) {
+                $nombre = trim(implode(' ', array_filter([$firstName, $lastName])));
             }
 
-            if (! $firstName || ! $lastName) {
-                $errors[] = "Linea {$line}: first_name y last_name son obligatorios.";
+            if ($nombre && (! $firstName || ! $lastName)) {
+                $parts = preg_split('/\s+/', $nombre) ?: [];
+                if (! $firstName) {
+                    $firstName = $this->nullOrUpper((string) array_shift($parts));
+                }
+                if (! $lastName) {
+                    $lastName = $this->nullOrUpper(trim(implode(' ', $parts)));
+                }
+            }
+
+            if (! $nombre) {
+                $errors[] = "Linea {$line}: nombre es obligatorio.";
                 continue;
             }
 
@@ -292,7 +327,7 @@ class ClienteController extends Controller
             $data = [
                 'first_name' => $firstName,
                 'last_name' => $lastName,
-                'nombre' => $this->nullOrUpper($row['nombre'] ?? null) ?: trim($firstName . ' ' . $lastName),
+                'nombre' => $nombre,
                 'tipo_cliente' => $tipoCliente,
                 'ci' => $ci,
                 'nit' => $nit,
@@ -305,6 +340,7 @@ class ClienteController extends Controller
                 'gps_lng' => $this->toDecimal($row['gps_lng'] ?? null),
                 'gps_referencia' => $this->nullOrUpper($row['gps_referencia'] ?? null),
                 'limite_credito' => max(0, (float) ($this->toDecimal($row['limite_credito'] ?? null) ?? 0)),
+                'credito_sin_limite' => $this->toBooleanFlag($row['credito_sin_limite'] ?? false),
                 'deuda_manual' => max(0, (float) ($this->toDecimal($row['deuda_manual'] ?? null) ?? 0)),
                 'estado' => $estado,
             ];
@@ -508,14 +544,15 @@ class ClienteController extends Controller
             $deudaManual = (float) ($cliente->deuda_manual ?? 0);
             $deuda = $deudaVentas + $deudaManual;
             $limite = (float) ($cliente->limite_credito ?? 0);
+            $sinLimite = (bool) ($cliente->credito_sin_limite ?? false);
             $fechaMora = $moras[$cliente->id] ?? null;
             $diasMora = $fechaMora ? now()->startOfDay()->diffInDays((string) $fechaMora, false) : 0;
             $diasMora = max(0, (int) $diasMora);
 
             $riesgo = 'BAJO';
-            if ($deuda > 0 && $limite > 0 && $deuda >= $limite) {
+            if (! $sinLimite && $deuda > 0 && $limite > 0 && $deuda >= $limite) {
                 $riesgo = 'ALTO';
-            } elseif ($diasMora >= 30 || ($deuda > 0 && $limite > 0 && $deuda >= ($limite * 0.8))) {
+            } elseif ($diasMora >= 30 || (! $sinLimite && $deuda > 0 && $limite > 0 && $deuda >= ($limite * 0.8))) {
                 $riesgo = 'ALTO';
             } elseif ($diasMora >= 15 || $deuda > 0) {
                 $riesgo = 'MEDIO';
@@ -549,6 +586,7 @@ class ClienteController extends Controller
             'gps_lng' => is_null($c->gps_lng) ? '' : number_format((float) $c->gps_lng, 7, '.', ''),
             'gps_referencia' => (string) ($c->gps_referencia ?? ''),
             'limite_credito' => number_format((float) ($c->limite_credito ?? 0), 2, '.', ''),
+            'credito_sin_limite' => (bool) ($c->credito_sin_limite ?? false) ? '1' : '0',
             'deuda_manual' => number_format((float) ($c->deuda_manual ?? 0), 2, '.', ''),
             'deuda_total' => number_format((float) ($c->deuda_total ?? 0), 2, '.', ''),
             'dias_mora' => (string) ($c->dias_mora ?? 0),
@@ -556,56 +594,6 @@ class ClienteController extends Controller
             'estado' => (string) ($c->estado ?? ''),
             default => '',
         };
-    }
-
-    private function xlsxFiles(string $sheetXml, string $sheetName): array
-    {
-        return [
-            '[Content_Types].xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-            . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-            . '<Default Extension="xml" ContentType="application/xml"/>'
-            . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-            . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-            . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
-            . '</Types>',
-            '_rels/.rels' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
-            . '</Relationships>',
-            'xl/workbook.xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
-            . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-            . '<sheets><sheet name="' . htmlspecialchars($sheetName, ENT_XML1 | ENT_COMPAT, 'UTF-8') . '" sheetId="1" r:id="rId1"/></sheets>'
-            . '</workbook>',
-            'xl/_rels/workbook.xml.rels' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-            . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
-            . '</Relationships>',
-            'xl/styles.xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>'
-            . '<fills count="1"><fill><patternFill patternType="none"/></fill></fills>'
-            . '<borders count="1"><border/></borders>'
-            . '<cellStyleXfs count="1"><xf/></cellStyleXfs>'
-            . '<cellXfs count="1"><xf xfId="0"/></cellXfs>'
-            . '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
-            . '</styleSheet>',
-            'xl/worksheets/sheet1.xml' => $sheetXml,
-        ];
-    }
-
-    private function nullOrUpper(mixed $value): ?string
-    {
-        $v = trim((string) ($value ?? ''));
-        return $v === '' ? null : Str::upper($v);
-    }
-
-    private function nullOrLower(mixed $value): ?string
-    {
-        $v = trim((string) ($value ?? ''));
-        return $v === '' ? null : Str::lower($v);
     }
 
     private function toDecimal(mixed $value): ?float
@@ -620,6 +608,13 @@ class ClienteController extends Controller
             return null;
         }
         return (float) $txt;
+    }
+
+    private function toBooleanFlag(mixed $value): bool
+    {
+        $text = strtoupper(trim((string) ($value ?? '')));
+
+        return in_array($text, ['1', 'SI', 'S', 'TRUE', 'VERDADERO', 'YES'], true);
     }
 
     private function resolverRutaDesdeCodigo(array $data): array
@@ -648,309 +643,6 @@ class ClienteController extends Controller
         $data['ruta_venta_id'] = null;
         $data['ruta_codigo'] = null;
         return $data;
-    }
-
-    private function detectarSeparadorCsv(string $headerLine): string
-    {
-        return substr_count($headerLine, ';') > substr_count($headerLine, ',') ? ';' : ',';
-    }
-
-    private function normalizarHeadersCsv(array $headers): array
-    {
-        return array_map(function ($h) {
-            $h = trim((string) $h);
-            $h = strtolower($h);
-            return str_replace([' ', '-'], '_', $h);
-        }, $headers);
-    }
-
-    private function leerRegistrosDesdeXlsx(string $path): array
-    {
-        $entries = $this->leerEntradasZip($path);
-        if (! isset($entries['xl/worksheets/sheet1.xml'])) {
-            return [[], []];
-        }
-
-        $sharedStrings = [];
-        if (isset($entries['xl/sharedStrings.xml'])) {
-            $sx = @simplexml_load_string($entries['xl/sharedStrings.xml']);
-            if ($sx !== false) {
-                $nodes = $sx->xpath("//*[local-name()='si']");
-                if (is_array($nodes)) {
-                    foreach ($nodes as $si) {
-                        $t = $si->xpath(".//*[local-name()='t']");
-                        $sharedStrings[] = is_array($t) && isset($t[0]) ? (string) $t[0] : '';
-                    }
-                }
-            }
-        }
-
-        $sheet = @simplexml_load_string($entries['xl/worksheets/sheet1.xml']);
-        if ($sheet === false) {
-            return [[], []];
-        }
-
-        $rowNodes = $sheet->xpath("//*[local-name()='sheetData']/*[local-name()='row']");
-        if (! is_array($rowNodes) || count($rowNodes) === 0) {
-            return [[], []];
-        }
-
-        $rows = [];
-        foreach ($rowNodes as $rowNode) {
-            $cells = [];
-            $cellNodes = $rowNode->xpath("./*[local-name()='c']");
-            if (! is_array($cellNodes)) {
-                continue;
-            }
-            foreach ($cellNodes as $cell) {
-                $ref = (string) $cell['r'];
-                $col = preg_replace('/\d+/', '', $ref);
-                $colIndex = $this->columnIndexFromLetter($col);
-                $type = (string) $cell['t'];
-                $value = '';
-                if ($type === 'inlineStr') {
-                    $inline = $cell->xpath("./*[local-name()='is']/*[local-name()='t']");
-                    $value = is_array($inline) && isset($inline[0]) ? (string) $inline[0] : '';
-                } else {
-                    $vNode = $cell->xpath("./*[local-name()='v']");
-                    $raw = is_array($vNode) && isset($vNode[0]) ? (string) $vNode[0] : '';
-                    if ($type === 's') {
-                        $idx = (int) $raw;
-                        $value = $sharedStrings[$idx] ?? '';
-                    } else {
-                        $value = $raw;
-                    }
-                }
-                $cells[$colIndex] = $value;
-            }
-            if (! empty($cells)) {
-                ksort($cells);
-                $rows[] = $cells;
-            }
-        }
-
-        if (count($rows) === 0) {
-            return [[], []];
-        }
-
-        $headerCells = array_shift($rows);
-        $maxIndex = max(array_keys($headerCells));
-        $headerList = [];
-        for ($i = 1; $i <= $maxIndex; $i++) {
-            $headerList[] = $headerCells[$i] ?? '';
-        }
-        $headers = $this->normalizarHeadersCsv($headerList);
-
-        $records = [];
-        $line = 2;
-        foreach ($rows as $cells) {
-            $values = [];
-            for ($i = 1; $i <= count($headers); $i++) {
-                $values[] = $cells[$i] ?? null;
-            }
-            $row = array_combine($headers, $values);
-            if (! is_array($row)) {
-                $line++;
-                continue;
-            }
-            $isEmpty = true;
-            foreach ($row as $v) {
-                if (trim((string) ($v ?? '')) !== '') {
-                    $isEmpty = false;
-                    break;
-                }
-            }
-            if (! $isEmpty) {
-                $records[] = ['line' => $line, 'row' => $row];
-            }
-            $line++;
-        }
-
-        return [$headers, $records];
-    }
-
-    private function leerEntradasZip(string $path): array
-    {
-        $bin = @file_get_contents($path);
-        if ($bin === false) {
-            return [];
-        }
-
-        $length = strlen($bin);
-        $entries = [];
-        $tailSize = min($length, 65557);
-        $tail = substr($bin, $length - $tailSize, $tailSize);
-        $eocdPosTail = strrpos($tail, "\x50\x4b\x05\x06");
-        if ($eocdPosTail === false) {
-            return [];
-        }
-        $eocdOffset = ($length - $tailSize) + $eocdPosTail;
-        if ($eocdOffset + 22 > $length) {
-            return [];
-        }
-        $eocd = unpack('vdisk/vdiskStart/ventriesDisk/ventriesTotal/VcdSize/VcdOffset/vcommentLen', substr($bin, $eocdOffset + 4, 18));
-        if (! is_array($eocd)) {
-            return [];
-        }
-        $cdOffset = (int) $eocd['cdOffset'];
-        $cdSize = (int) $eocd['cdSize'];
-        $cdEnd = $cdOffset + $cdSize;
-        if ($cdOffset < 0 || $cdEnd > $length) {
-            return [];
-        }
-
-        $ptr = $cdOffset;
-        while ($ptr + 46 <= $cdEnd) {
-            $sig = unpack('V', substr($bin, $ptr, 4))[1] ?? 0;
-            if ($sig !== 0x02014b50) {
-                break;
-            }
-
-            $h = unpack('vverMade/vverNeed/vflags/vmethod/vtime/vdate/Vcrc/Vcsize/Vusize/vnlen/veflen/vclen/vdisk/vintattr/Vextattr/VlocalOffset', substr($bin, $ptr + 4, 42));
-            if (! is_array($h)) {
-                break;
-            }
-
-            $name = substr($bin, $ptr + 46, (int) $h['nlen']);
-            $ptr += 46 + (int) $h['nlen'] + (int) $h['eflen'] + (int) $h['clen'];
-
-            if ($name === '' || str_ends_with($name, '/')) {
-                continue;
-            }
-
-            $localOffset = (int) $h['localOffset'];
-            if ($localOffset + 30 > $length) {
-                continue;
-            }
-            $localSig = unpack('V', substr($bin, $localOffset, 4))[1] ?? 0;
-            if ($localSig !== 0x04034b50) {
-                continue;
-            }
-            $localHeader = unpack('vversion/vflags/vmethod/vtime/vdate/Vcrc/Vcsize/Vusize/vnlen/veflen', substr($bin, $localOffset + 4, 26));
-            if (! is_array($localHeader)) {
-                continue;
-            }
-
-            $dataStart = $localOffset + 30 + (int) $localHeader['nlen'] + (int) $localHeader['eflen'];
-            $csize = (int) $h['csize'];
-            if ($dataStart + $csize > $length) {
-                continue;
-            }
-            $data = substr($bin, $dataStart, $csize);
-            $method = (int) $h['method'];
-
-            if ($method === 0) {
-                $content = $data;
-            } elseif ($method === 8) {
-                $content = @gzinflate($data);
-                if ($content === false) {
-                    $content = '';
-                }
-            } else {
-                $content = '';
-            }
-
-            $entries[$name] = $content;
-        }
-
-        return $entries;
-    }
-
-    private function columnIndexFromLetter(string $letters): int
-    {
-        $letters = strtoupper(trim($letters));
-        $index = 0;
-        $len = strlen($letters);
-        for ($i = 0; $i < $len; $i++) {
-            $index = ($index * 26) + (ord($letters[$i]) - 64);
-        }
-        return max(1, $index);
-    }
-
-    private function buildXlsxSheetXml(array $rows): string
-    {
-        $rowCount = count($rows);
-        $colCount = 0;
-        foreach ($rows as $row) {
-            $colCount = max($colCount, count($row));
-        }
-        $lastCell = $this->columnLetter(max(1, $colCount)) . max(1, $rowCount);
-
-        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<dimension ref="A1:' . $lastCell . '"/>'
-            . '<sheetViews><sheetView workbookViewId="0"/></sheetViews>'
-            . '<sheetFormatPr defaultRowHeight="15"/>'
-            . '<sheetData>';
-
-        foreach ($rows as $rIndex => $row) {
-            $r = $rIndex + 1;
-            $xml .= '<row r="' . $r . '">';
-            foreach ($row as $cIndex => $value) {
-                $c = $cIndex + 1;
-                $cellRef = $this->columnLetter($c) . $r;
-                $safe = htmlspecialchars((string) $value, ENT_XML1 | ENT_COMPAT, 'UTF-8');
-                $xml .= '<c r="' . $cellRef . '" t="inlineStr"><is><t>' . $safe . '</t></is></c>';
-            }
-            $xml .= '</row>';
-        }
-        $xml .= '</sheetData></worksheet>';
-
-        return $xml;
-    }
-
-    private function columnLetter(int $index): string
-    {
-        $letter = '';
-        while ($index > 0) {
-            $mod = ($index - 1) % 26;
-            $letter = chr(65 + $mod) . $letter;
-            $index = intdiv($index - 1, 26);
-        }
-        return $letter;
-    }
-
-    private function buildZipWithoutExtension(array $files): string
-    {
-        $offset = 0;
-        $localParts = '';
-        $centralParts = '';
-
-        [$dosTime, $dosDate] = $this->dosDateTime();
-        foreach ($files as $name => $content) {
-            $name = str_replace('\\', '/', (string) $name);
-            $content = (string) $content;
-            $crc = crc32($content);
-            $size = strlen($content);
-
-            $localHeader = pack('VvvvvvVVVvv', 0x04034b50, 20, 0, 0, $dosTime, $dosDate, $crc, $size, $size, strlen($name), 0);
-            $localParts .= $localHeader . $name . $content;
-
-            $centralHeader = pack('VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 20, 0, 0, $dosTime, $dosDate, $crc, $size, $size, strlen($name), 0, 0, 0, 0, 0, $offset);
-            $centralParts .= $centralHeader . $name;
-            $offset += strlen($localHeader) + strlen($name) + $size;
-        }
-
-        $centralSize = strlen($centralParts);
-        $end = pack('VvvvvVVv', 0x06054b50, 0, 0, count($files), count($files), $centralSize, $offset, 0);
-
-        return $localParts . $centralParts . $end;
-    }
-
-    private function dosDateTime(): array
-    {
-        $dt = now();
-        $year = max(1980, (int) $dt->format('Y'));
-        $month = (int) $dt->format('n');
-        $day = (int) $dt->format('j');
-        $hour = (int) $dt->format('G');
-        $minute = (int) $dt->format('i');
-        $second = (int) $dt->format('s');
-
-        $dosTime = ($hour << 11) | ($minute << 5) | intdiv($second, 2);
-        $dosDate = (($year - 1980) << 9) | ($month << 5) | $day;
-
-        return [$dosTime, $dosDate];
     }
 
     private function buildImportMessage(string $intro, array $errors): string

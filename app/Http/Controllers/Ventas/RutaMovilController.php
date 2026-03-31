@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Ventas;
 
 use App\Exceptions\StockInsuficienteException;
+use App\Http\Controllers\Concerns\InteractsWithSimpleSheets;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Ventas\StoreClienteRequest;
 use App\Models\Caja\Caja;
@@ -11,6 +12,7 @@ use App\Models\Inventario\Almacen;
 use App\Models\Inventario\Producto;
 use App\Models\Ventas\Cliente;
 use App\Models\Ventas\Cobranza;
+use App\Models\Ventas\CobranzaManualCliente;
 use App\Models\Ventas\CuentaCobro;
 use App\Models\Ventas\RutaClienteVisita;
 use App\Models\Ventas\RutaClienteProgramacion;
@@ -30,6 +32,8 @@ use Throwable;
 
 class RutaMovilController extends Controller
 {
+    use InteractsWithSimpleSheets;
+
     public function __construct(
         private readonly VentaService $ventaService,
     ) {
@@ -132,9 +136,10 @@ class RutaMovilController extends Controller
             $deudaVentas = (float) ($cliente->deuda_total ?? 0);
             $deudaManual = (float) ($cliente->deuda_manual ?? 0);
             $limiteCredito = (float) ($cliente->limite_credito ?? 0);
+            $sinLimite = (bool) ($cliente->credito_sin_limite ?? false);
             $cliente->setAttribute('deuda_ventas_total', $deudaVentas);
             $cliente->setAttribute('deuda_total', $deudaVentas + $deudaManual);
-            $cliente->setAttribute('credito_disponible', max(0, $limiteCredito - ($deudaVentas + $deudaManual)));
+            $cliente->setAttribute('credito_disponible', $sinLimite ? null : max(0, $limiteCredito - ($deudaVentas + $deudaManual)));
             return $cliente;
         });
 
@@ -552,7 +557,25 @@ class RutaMovilController extends Controller
             'total' => (float) (clone $ventasQuery)->sum('total'),
             'cobrado' => (float) (clone $ventasQuery)->sum('monto_pagado'),
             'saldo' => (float) (clone $ventasQuery)->sum('saldo'),
+            'deuda_manual' => 0.0,
+            'pendiente_total' => 0.0,
         ];
+
+        $clienteIdsCobranzas = (clone $ventasQuery)
+            ->select('cliente_id')
+            ->pluck('cliente_id')
+            ->filter()
+            ->unique()
+            ->values();
+
+        $deudaManualRuta = $clienteIdsCobranzas->isEmpty()
+            ? 0.0
+            : (float) Cliente::query()
+                ->whereIn('id', $clienteIdsCobranzas)
+                ->sum('deuda_manual');
+
+        $resumenCobranzasRuta['deuda_manual'] = $deudaManualRuta;
+        $resumenCobranzasRuta['pendiente_total'] = (float) $resumenCobranzasRuta['saldo'] + $deudaManualRuta;
 
         $ventas = $ventasQuery
             ->orderByDesc('saldo')
@@ -560,6 +583,79 @@ class RutaMovilController extends Controller
             ->orderByDesc('id')
             ->paginate(5)
             ->withQueryString();
+
+        $clientesCobranza = $ventas->getCollection()
+            ->groupBy(fn ($venta) => (int) ($venta->cliente_id ?? 0))
+            ->map(function ($ventasCliente) {
+                $cliente = $ventasCliente->first()?->cliente;
+                $deudaManual = (float) ($cliente?->deuda_manual ?? 0);
+                $saldoVentas = (float) $ventasCliente->sum('saldo');
+
+                return [
+                    'cliente' => $cliente,
+                    'ventas' => $ventasCliente->values(),
+                    'ventas_count' => (int) $ventasCliente->count(),
+                    'total_credito' => (float) $ventasCliente->sum('total'),
+                    'total_cobrado' => (float) $ventasCliente->sum('monto_pagado'),
+                    'saldo_ventas' => $saldoVentas,
+                    'deuda_manual' => $deudaManual,
+                    'pendiente_total' => $saldoVentas + $deudaManual,
+                ];
+            })
+            ->values();
+
+        $clientesSoloManual = collect();
+        if ($q !== '') {
+            $clientesManualBase = Cliente::query()
+                ->with('rutaVenta:id,codigo,nombre')
+                ->where('estado', 'activo')
+                ->where('deuda_manual', '>', 0)
+                ->where(function ($sub) use ($q) {
+                    $sub->where('nombre', 'like', "%{$q}%")
+                        ->orWhere('company_name', 'like', "%{$q}%")
+                        ->orWhere('ci', 'like', "%{$q}%")
+                        ->orWhere('nit', 'like', "%{$q}%")
+                        ->orWhere('ruta_codigo', 'like', "%{$q}%")
+                        ->orWhere('telefono', 'like', "%{$q}%");
+                })
+                ->when(! $isAdmin, function ($query) use ($rutaVendedor) {
+                    if (! $rutaVendedor) {
+                        $query->whereRaw('1=0');
+                        return;
+                    }
+
+                    $query->where('ruta_venta_id', $rutaVendedor->id);
+                })
+                ->whereDoesntHave('ventas', function ($ventaQuery) {
+                    $this->aplicarScopeVentaRuta($ventaQuery);
+                    $ventaQuery->where('estado', 'confirmada')->where('saldo', '>', 0);
+                });
+
+            $deudaManualSolo = (float) (clone $clientesManualBase)->sum('deuda_manual');
+            $resumenCobranzasRuta['deuda_manual'] = (float) $resumenCobranzasRuta['deuda_manual'] + $deudaManualSolo;
+            $resumenCobranzasRuta['pendiente_total'] = (float) $resumenCobranzasRuta['saldo'] + (float) $resumenCobranzasRuta['deuda_manual'];
+            $resumenCobranzasRuta['clientes'] = (int) (clone $clientesManualBase)->count() + (int) ($resumenCobranzasRuta['clientes'] ?? 0);
+
+            $clientesSoloManual = $clientesManualBase
+                ->orderByDesc('deuda_manual')
+                ->limit(10)
+                ->get()
+                ->map(fn ($cliente) => [
+                    'cliente' => $cliente,
+                    'ventas' => collect(),
+                    'ventas_count' => 0,
+                    'total_credito' => 0.0,
+                    'total_cobrado' => 0.0,
+                    'saldo_ventas' => 0.0,
+                    'deuda_manual' => (float) ($cliente->deuda_manual ?? 0),
+                    'pendiente_total' => (float) ($cliente->deuda_manual ?? 0),
+                ]);
+        }
+
+        $clientesCobranza = $clientesCobranza
+            ->concat($clientesSoloManual)
+            ->sortByDesc(fn ($clienteItem) => (float) ($clienteItem['pendiente_total'] ?? 0))
+            ->values();
 
         if ($cobranzaFechaDesde === '' && $cobranzaFechaHasta !== '') {
             $cobranzaFechaDesde = $cobranzaFechaHasta;
@@ -571,17 +667,17 @@ class RutaMovilController extends Controller
         $cobranzasRealizadas = collect();
         $reporteCobranzasRealizadas = null;
         if ($buscarCobranzasRealizadas && $cobranzaFechaDesde !== '' && $cobranzaFechaHasta !== '') {
-            $cobranzasRealizadas = $this->queryHistorialCobranzasRuta(
+            $cobranzasRealizadas = $this->buildHistorialCobranzasRuta(
                 $cobranzaFechaDesde,
                 $cobranzaFechaHasta,
                 $isAdmin,
                 $rutaVendedor
-            )->get();
+            );
 
             $reporteCobranzasRealizadas = [
                 'cobranzas' => (int) $cobranzasRealizadas->count(),
-                'ventas' => (int) $cobranzasRealizadas->pluck('venta_id')->filter()->unique()->count(),
-                'clientes' => (int) $cobranzasRealizadas->pluck('venta.cliente_id')->filter()->unique()->count(),
+                'ventas' => (int) $cobranzasRealizadas->where('origen', 'venta')->pluck('venta_id')->filter()->unique()->count(),
+                'clientes' => (int) $cobranzasRealizadas->pluck('cliente_id')->filter()->unique()->count(),
                 'monto' => (float) $cobranzasRealizadas->sum('monto'),
             ];
         }
@@ -602,7 +698,8 @@ class RutaMovilController extends Controller
             'buscarCobranzasRealizadas',
             'cobranzasRealizadas',
             'reporteCobranzasRealizadas',
-            'cuentasCobro'
+            'cuentasCobro',
+            'clientesCobranza'
         ));
     }
 
@@ -659,19 +756,20 @@ class RutaMovilController extends Controller
         $desde = trim((string) $request->query('cobranza_fecha_desde', ''));
         $hasta = trim((string) $request->query('cobranza_fecha_hasta', ''));
 
-        $cobranzas = $this->queryHistorialCobranzasRuta($desde, $hasta, $isAdmin, $rutaVendedor)->get();
+        $cobranzas = $this->buildHistorialCobranzasRuta($desde, $hasta, $isAdmin, $rutaVendedor);
         $rows = [[
-            'FECHA_COBRANZA', 'CLIENTE', 'RUTA', 'EMPRESA', 'TELEFONO', 'VENTA', 'ALMACEN', 'METODO', 'MONTO', 'OBSERVACION',
+            'FECHA_COBRANZA', 'CLIENTE', 'RUTA', 'EMPRESA', 'TELEFONO', 'TIPO', 'VENTA', 'ALMACEN', 'METODO', 'MONTO', 'OBSERVACION',
         ]];
         foreach ($cobranzas as $cobranza) {
             $rows[] = [
                 (string) optional($cobranza->fecha)->format('Y-m-d'),
-                (string) ($cobranza->venta?->cliente?->nombre ?? ''),
-                (string) ($cobranza->venta?->cliente?->ruta_codigo ?? ''),
-                (string) ($cobranza->venta?->cliente?->company_name ?? ''),
-                (string) ($cobranza->venta?->cliente?->telefono ?? ''),
-                (string) ($cobranza->venta?->numero ?? ''),
-                (string) ($cobranza->venta?->almacen?->nombre ?? ''),
+                (string) ($cobranza->cliente_nombre ?? ''),
+                (string) ($cobranza->ruta_codigo ?? ''),
+                (string) ($cobranza->empresa ?? ''),
+                (string) ($cobranza->telefono ?? ''),
+                (string) ($cobranza->tipo_label ?? ''),
+                (string) ($cobranza->venta_numero ?? ''),
+                (string) ($cobranza->almacen_nombre ?? ''),
                 (string) ($cobranza->metodo ?? ''),
                 number_format((float) $cobranza->monto, 2, '.', ''),
                 (string) ($cobranza->observacion ?? ''),
@@ -695,7 +793,7 @@ class RutaMovilController extends Controller
         $desde = trim((string) $request->query('cobranza_fecha_desde', ''));
         $hasta = trim((string) $request->query('cobranza_fecha_hasta', ''));
 
-        $cobranzas = $this->queryHistorialCobranzasRuta($desde, $hasta, $isAdmin, $rutaVendedor)->get();
+        $cobranzas = $this->buildHistorialCobranzasRuta($desde, $hasta, $isAdmin, $rutaVendedor);
 
         return response()->view('ventas.ruta_movil.cobranzas_historial_export_pdf', [
             'cobranzas' => $cobranzas,
@@ -893,7 +991,7 @@ class RutaMovilController extends Controller
     private function queryCobranzasRuta(string $q, bool $isAdmin, ?RutaVenta $rutaVendedor)
     {
         return Venta::query()
-            ->with(['cliente:id,nombre,company_name,telefono,ruta_codigo', 'almacen:id,nombre'])
+            ->with(['cliente:id,nombre,company_name,telefono,ruta_codigo,deuda_manual', 'almacen:id,nombre'])
             ->where(function ($query) {
                 $this->aplicarScopeVentaRuta($query);
             })
@@ -944,6 +1042,72 @@ class RutaMovilController extends Controller
             ->orderByDesc('id');
     }
 
+    private function buildHistorialCobranzasRuta(string $desde, string $hasta, bool $isAdmin, ?RutaVenta $rutaVendedor)
+    {
+        $cobranzasVenta = $this->queryHistorialCobranzasRuta($desde, $hasta, $isAdmin, $rutaVendedor)
+            ->get()
+            ->map(function ($cobranza) {
+                return (object) [
+                    'origen' => 'venta',
+                    'fecha' => $cobranza->fecha,
+                    'cliente_id' => (int) ($cobranza->venta?->cliente?->id ?? 0),
+                    'cliente_nombre' => (string) ($cobranza->venta?->cliente?->nombre ?? ''),
+                    'ruta_codigo' => (string) ($cobranza->venta?->cliente?->ruta_codigo ?? ''),
+                    'empresa' => (string) ($cobranza->venta?->cliente?->company_name ?? ''),
+                    'telefono' => (string) ($cobranza->venta?->cliente?->telefono ?? ''),
+                    'tipo_label' => 'Venta',
+                    'venta_id' => (int) ($cobranza->venta_id ?? 0),
+                    'venta_numero' => (string) ($cobranza->venta?->numero ?? ''),
+                    'almacen_nombre' => (string) ($cobranza->venta?->almacen?->nombre ?? ''),
+                    'metodo' => (string) ($cobranza->metodo ?? ''),
+                    'monto' => (float) $cobranza->monto,
+                    'observacion' => (string) ($cobranza->observacion ?? ''),
+                    'sort_fecha' => optional($cobranza->fecha)?->timestamp ?? 0,
+                    'sort_id' => (int) ($cobranza->id ?? 0),
+                ];
+            });
+
+        $cobranzasManual = CobranzaManualCliente::query()
+            ->with(['cliente:id,nombre,company_name,telefono,ruta_codigo,ruta_venta_id'])
+            ->when(! $isAdmin, function ($query) use ($rutaVendedor) {
+                if (! $rutaVendedor) {
+                    $query->whereRaw('1=0');
+                    return;
+                }
+
+                $query->whereHas('cliente', fn ($clienteQuery) => $clienteQuery->where('ruta_venta_id', $rutaVendedor->id));
+            })
+            ->whereBetween('fecha', [$desde, $hasta])
+            ->orderByDesc('fecha')
+            ->orderByDesc('id')
+            ->get()
+            ->map(function ($cobranza) {
+                return (object) [
+                    'origen' => 'manual',
+                    'fecha' => $cobranza->fecha,
+                    'cliente_id' => (int) ($cobranza->cliente?->id ?? 0),
+                    'cliente_nombre' => (string) ($cobranza->cliente?->nombre ?? ''),
+                    'ruta_codigo' => (string) ($cobranza->cliente?->ruta_codigo ?? ''),
+                    'empresa' => (string) ($cobranza->cliente?->company_name ?? ''),
+                    'telefono' => (string) ($cobranza->cliente?->telefono ?? ''),
+                    'tipo_label' => 'Deuda manual',
+                    'venta_id' => null,
+                    'venta_numero' => '',
+                    'almacen_nombre' => '',
+                    'metodo' => (string) ($cobranza->metodo ?? ''),
+                    'monto' => (float) $cobranza->monto,
+                    'observacion' => (string) ($cobranza->observacion ?? ''),
+                    'sort_fecha' => optional($cobranza->fecha)?->timestamp ?? 0,
+                    'sort_id' => (int) ($cobranza->id ?? 0),
+                ];
+            });
+
+        return $cobranzasVenta
+            ->concat($cobranzasManual)
+            ->sortByDesc(fn ($item) => sprintf('%010d-%010d', (int) ($item->sort_fecha ?? 0), (int) ($item->sort_id ?? 0)))
+            ->values();
+    }
+
     private function aplicarScopeVentaRuta($query, string $tabla = 'ventas', string $clienteRelation = 'cliente'): void
     {
         $observacion = $tabla . '.observacion';
@@ -972,10 +1136,11 @@ class RutaMovilController extends Controller
         $deudaManual = (float) ($cliente->deuda_manual ?? 0);
         $deudaTotal = $deudaVentas + $deudaManual;
         $limiteCredito = (float) ($cliente->limite_credito ?? 0);
+        $sinLimite = (bool) ($cliente->credito_sin_limite ?? false);
 
         $cliente->setAttribute('deuda_ventas_total', $deudaVentas);
         $cliente->setAttribute('deuda_total', $deudaTotal);
-        $cliente->setAttribute('credito_disponible', max(0, $limiteCredito - $deudaTotal));
+        $cliente->setAttribute('credito_disponible', $sinLimite ? null : max(0, $limiteCredito - $deudaTotal));
 
         return $cliente;
     }
@@ -1101,127 +1266,4 @@ class RutaMovilController extends Controller
         return $data;
     }
 
-    private function xlsxFiles(string $sheetXml, string $sheetName): array
-    {
-        return [
-            '[Content_Types].xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-            . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-            . '<Default Extension="xml" ContentType="application/xml"/>'
-            . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-            . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-            . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
-            . '</Types>',
-            '_rels/.rels' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
-            . '</Relationships>',
-            'xl/workbook.xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
-            . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-            . '<sheets><sheet name="' . htmlspecialchars($sheetName, ENT_XML1 | ENT_COMPAT, 'UTF-8') . '" sheetId="1" r:id="rId1"/></sheets>'
-            . '</workbook>',
-            'xl/_rels/workbook.xml.rels' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-            . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
-            . '</Relationships>',
-            'xl/styles.xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>'
-            . '<fills count="1"><fill><patternFill patternType="none"/></fill></fills>'
-            . '<borders count="1"><border/></borders>'
-            . '<cellStyleXfs count="1"><xf/></cellStyleXfs>'
-            . '<cellXfs count="1"><xf xfId="0"/></cellXfs>'
-            . '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
-            . '</styleSheet>',
-            'xl/worksheets/sheet1.xml' => $sheetXml,
-        ];
-    }
-
-    private function buildXlsxSheetXml(array $rows): string
-    {
-        $rowCount = count($rows);
-        $colCount = 0;
-        foreach ($rows as $row) {
-            $colCount = max($colCount, count($row));
-        }
-        $lastCell = $this->columnLetter(max(1, $colCount)) . max(1, $rowCount);
-
-        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<dimension ref="A1:' . $lastCell . '"/>'
-            . '<sheetViews><sheetView workbookViewId="0"/></sheetViews>'
-            . '<sheetFormatPr defaultRowHeight="15"/>'
-            . '<sheetData>';
-
-        foreach ($rows as $rIndex => $row) {
-            $r = $rIndex + 1;
-            $xml .= '<row r="' . $r . '">';
-            foreach ($row as $cIndex => $value) {
-                $c = $cIndex + 1;
-                $cellRef = $this->columnLetter($c) . $r;
-                $safe = htmlspecialchars((string) $value, ENT_XML1 | ENT_COMPAT, 'UTF-8');
-                $xml .= '<c r="' . $cellRef . '" t="inlineStr"><is><t>' . $safe . '</t></is></c>';
-            }
-            $xml .= '</row>';
-        }
-        $xml .= '</sheetData></worksheet>';
-
-        return $xml;
-    }
-
-    private function columnLetter(int $index): string
-    {
-        $letter = '';
-        while ($index > 0) {
-            $mod = ($index - 1) % 26;
-            $letter = chr(65 + $mod) . $letter;
-            $index = intdiv($index - 1, 26);
-        }
-        return $letter;
-    }
-
-    private function buildZipWithoutExtension(array $files): string
-    {
-        $offset = 0;
-        $localParts = '';
-        $centralParts = '';
-
-        [$dosTime, $dosDate] = $this->dosDateTime();
-        foreach ($files as $name => $content) {
-            $name = str_replace('\\', '/', (string) $name);
-            $content = (string) $content;
-            $crc = crc32($content);
-            $size = strlen($content);
-
-            $localHeader = pack('VvvvvvVVVvv', 0x04034b50, 20, 0, 0, $dosTime, $dosDate, $crc, $size, $size, strlen($name), 0);
-            $localParts .= $localHeader . $name . $content;
-
-            $centralHeader = pack('VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 20, 0, 0, $dosTime, $dosDate, $crc, $size, $size, strlen($name), 0, 0, 0, 0, 0, $offset);
-            $centralParts .= $centralHeader . $name;
-            $offset += strlen($localHeader) + strlen($name) + $size;
-        }
-
-        $centralSize = strlen($centralParts);
-        $end = pack('VvvvvVVv', 0x06054b50, 0, 0, count($files), count($files), $centralSize, $offset, 0);
-
-        return $localParts . $centralParts . $end;
-    }
-
-    private function dosDateTime(): array
-    {
-        $dt = now();
-        $year = max(1980, (int) $dt->format('Y'));
-        $month = (int) $dt->format('n');
-        $day = (int) $dt->format('j');
-        $hour = (int) $dt->format('G');
-        $minute = (int) $dt->format('i');
-        $second = (int) $dt->format('s');
-
-        $dosTime = ($hour << 11) | ($minute << 5) | intdiv($second, 2);
-        $dosDate = (($year - 1980) << 9) | ($month << 5) | $day;
-
-        return [$dosTime, $dosDate];
-    }
 }

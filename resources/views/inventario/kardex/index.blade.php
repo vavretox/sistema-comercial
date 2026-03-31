@@ -6,6 +6,43 @@
     .kardex-resumen-table table { min-width: 980px; }
     .kardex-movimientos-table table { min-width: 1380px; }
 }
+.page-actions-toolbar {
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-start;
+    gap:16px;
+    flex-wrap:wrap;
+}
+.page-actions-main {
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    align-items:center;
+}
+.page-actions-more {
+    position:relative;
+}
+.page-actions-more summary {
+    list-style:none;
+    cursor:pointer;
+}
+.page-actions-more summary::-webkit-details-marker {
+    display:none;
+}
+.page-actions-panel {
+    position:absolute;
+    right:0;
+    top:calc(100% + 8px);
+    min-width:240px;
+    padding:12px;
+    border:1px solid var(--line);
+    border-radius:14px;
+    background:linear-gradient(180deg, var(--card-1), var(--card-2));
+    box-shadow:var(--shadow);
+    display:grid;
+    gap:8px;
+    z-index:20;
+}
 </style>
 <div class="card">
     <div class="page-header">
@@ -13,16 +50,22 @@
             <h1>Kardex de Inventario</h1>
             <div class="page-subtitle">Cruce de producto, compras e inventario por almacen</div>
         </div>
-        <div class="actions">
-            <button type="button" class="btn" id="btn-open-export-xlsx">Exportar Excel</button>
-            <button type="button" class="btn" id="btn-open-export-pdf">Exportar PDF</button>
+        <div class="page-actions-toolbar">
+            <div class="page-actions-main"></div>
+            <details class="page-actions-more">
+                <summary class="btn">Mas acciones</summary>
+                <div class="page-actions-panel">
+                    <button type="button" class="btn" id="btn-open-export-xlsx">Exportar Excel</button>
+                    <button type="button" class="btn" id="btn-open-export-pdf">Exportar PDF</button>
+                </div>
+            </details>
         </div>
     </div>
 
     <form method="GET" class="searchbar" style="margin-bottom:14px;">
         <div class="suggest-wrap">
-            <input type="text" name="sku" value="{{ $sku }}" placeholder="Filtrar por SKU" autocomplete="off" data-kardex-suggest="sku">
-            <div class="suggest-list" data-kardex-suggest-list="sku" hidden></div>
+            <input type="text" name="codigo" value="{{ $codigo ?? '' }}" placeholder="Filtrar por codigo" autocomplete="off" data-kardex-suggest="codigo">
+            <div class="suggest-list" data-kardex-suggest-list="codigo" hidden></div>
         </div>
         <div class="suggest-wrap">
             <input type="text" name="producto" value="{{ $producto }}" placeholder="Filtrar por producto" autocomplete="off" data-kardex-suggest="producto">
@@ -43,7 +86,7 @@
         <table>
             <thead>
                 <tr>
-                    <th>SKU</th>
+                    <th>Codigo</th>
                     <th>Producto</th>
                     <th>Categoria / Marca</th>
                     <th>Unidad</th>
@@ -61,7 +104,7 @@
                         $uMov = $ultimosMovimientosPorProducto[(int) $p->id] ?? null;
                     @endphp
                     <tr>
-                        <td>{{ $p->sku }}</td>
+                        <td>{{ $p->codigo }}</td>
                         <td><a href="{{ route('inventario.productos.show', $p) }}">{{ $p->nombre }}</a></td>
                         <td>
                             <div>{{ $p->categoria?->nombre ?? '-' }}</div>
@@ -107,7 +150,7 @@
                 <tr>
                     <th>Fecha</th>
                     <th>Almacen</th>
-                    <th>SKU</th>
+                    <th>Codigo</th>
                     <th>Producto</th>
                     <th>Tipo</th>
                     <th>Documento</th>
@@ -124,7 +167,7 @@
                     <tr>
                         <td>{{ optional($m->fecha)->format('Y-m-d H:i') }}</td>
                         <td>{{ $m->almacen?->nombre ?? '-' }}</td>
-                        <td>{{ $m->producto?->sku ?? '-' }}</td>
+                        <td>{{ $m->producto?->codigo ?? '-' }}</td>
                         <td>{{ $m->producto?->nombre ?? '-' }}</td>
                         <td>{{ $m->tipo }}</td>
                         <td>
@@ -163,13 +206,13 @@
         </div>
         <form method="POST" action="{{ route('inventario.kardex.exportar.xlsx') }}" class="stack-14">
             @csrf
-            <input type="hidden" name="sku" value="{{ $sku }}">
+            <input type="hidden" name="codigo" value="{{ $codigo ?? '' }}">
             <input type="hidden" name="producto" value="{{ $producto }}">
             <input type="hidden" name="almacen_id" value="{{ $almacenId }}">
             <div class="grid grid-3">
                 <label class="check-card"><input type="checkbox" name="columns[]" value="fecha" checked><span>Fecha</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="almacen" checked><span>Almacen</span></label>
-                <label class="check-card"><input type="checkbox" name="columns[]" value="sku" checked><span>SKU</span></label>
+                <label class="check-card"><input type="checkbox" name="columns[]" value="codigo" checked><span>Codigo</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="producto" checked><span>Producto</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="tipo" checked><span>Tipo</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="documento_tipo" checked><span>Documento tipo</span></label>
@@ -202,13 +245,13 @@
         </div>
         <form method="POST" action="{{ route('inventario.kardex.exportar.pdf') }}" target="_blank" class="stack-14">
             @csrf
-            <input type="hidden" name="sku" value="{{ $sku }}">
+            <input type="hidden" name="codigo" value="{{ $codigo ?? '' }}">
             <input type="hidden" name="producto" value="{{ $producto }}">
             <input type="hidden" name="almacen_id" value="{{ $almacenId }}">
             <div class="grid grid-3">
                 <label class="check-card"><input type="checkbox" name="columns[]" value="fecha" checked><span>Fecha</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="almacen" checked><span>Almacen</span></label>
-                <label class="check-card"><input type="checkbox" name="columns[]" value="sku" checked><span>SKU</span></label>
+                <label class="check-card"><input type="checkbox" name="columns[]" value="codigo" checked><span>Codigo</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="producto" checked><span>Producto</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="tipo" checked><span>Tipo</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="documento_tipo" checked><span>Documento tipo</span></label>
@@ -281,9 +324,9 @@
     openPdf?.addEventListener('click', () => modalPdf?.showModal?.());
     closePdf?.addEventListener('click', () => modalPdf?.close?.());
 
-    const skuInput = document.querySelector('[data-kardex-suggest="sku"]');
+    const skuInput = document.querySelector('[data-kardex-suggest="codigo"]');
     const productoInput = document.querySelector('[data-kardex-suggest="producto"]');
-    const skuList = document.querySelector('[data-kardex-suggest-list="sku"]');
+    const skuList = document.querySelector('[data-kardex-suggest-list="codigo"]');
     const productoList = document.querySelector('[data-kardex-suggest-list="producto"]');
     if (!skuInput || !productoInput || !skuList || !productoList) return;
 
@@ -307,9 +350,9 @@
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'suggest-item';
-            btn.innerHTML = '<strong>' + it.sku + '</strong> - ' + it.nombre + '<small>' + it.label + '</small>';
+            btn.innerHTML = '<strong>' + it.codigo + '</strong> - ' + it.nombre + '<small>' + it.label + '</small>';
             btn.addEventListener('click', () => {
-                skuInput.value = it.sku;
+                skuInput.value = it.codigo;
                 productoInput.value = it.nombre;
                 closeLists();
             });
@@ -346,3 +389,4 @@
 })();
 </script>
 @endsection
+

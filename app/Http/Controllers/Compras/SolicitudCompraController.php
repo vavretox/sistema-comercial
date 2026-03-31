@@ -21,14 +21,24 @@ class SolicitudCompraController extends Controller
         $q = trim((string) $request->query('q', ''));
         $estado = $request->query('estado');
 
-        $solicitudes = SolicitudCompra::with(['almacen', 'creador'])
+        $baseQuery = SolicitudCompra::query()
             ->when($q !== '', fn ($query) => $query->where('numero', 'like', "%{$q}%"))
             ->when(in_array($estado, ['pendiente', 'aprobado', 'rechazado'], true), fn ($query) => $query->where('estado', $estado))
+            ->with(['almacen', 'creador']);
+
+        $solicitudes = (clone $baseQuery)
             ->orderByDesc('id')
             ->paginate(15)
             ->withQueryString();
 
-        return view('compras.solicitudes.index', compact('solicitudes', 'q', 'estado'));
+        $resumen = [
+            'total' => (clone $baseQuery)->count(),
+            'pendientes' => (clone $baseQuery)->where('estado', 'pendiente')->count(),
+            'aprobadas' => (clone $baseQuery)->where('estado', 'aprobado')->count(),
+            'rechazadas' => (clone $baseQuery)->where('estado', 'rechazado')->count(),
+        ];
+
+        return view('compras.solicitudes.index', compact('solicitudes', 'q', 'estado', 'resumen'));
     }
 
     public function create(Request $request): View

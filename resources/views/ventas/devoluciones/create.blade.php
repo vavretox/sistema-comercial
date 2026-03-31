@@ -171,7 +171,7 @@
             .concat(productosCambio.map(p => {
                 const id = Number(p.id);
                 const selected = Number(item.producto_id || 0) === id ? 'selected' : '';
-                return `<option value="${id}" ${selected}>${p.sku || '-'} - ${p.nombre}</option>`;
+                return `<option value="${id}" ${selected}>${p.codigo || '-'} - ${p.nombre}</option>`;
             }))
             .join('');
 
@@ -227,4 +227,5 @@
 </script>
 @endif
 @endsection
+
 

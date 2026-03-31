@@ -44,8 +44,7 @@ class DevolucionVentaController extends Controller
             [$fechaDesde, $fechaHasta] = [$fechaHasta, $fechaDesde];
         }
 
-        $devoluciones = DevolucionVenta::query()
-            ->with(['venta.cliente', 'almacen'])
+        $baseQuery = DevolucionVenta::query()
             ->when($q !== '', function ($query) use ($q) {
                 $query->where(function ($sub) use ($q) {
                     $sub->where('numero', 'like', "%{$q}%")
@@ -57,12 +56,24 @@ class DevolucionVentaController extends Controller
             })
             ->when($fechaDesde !== '' && $fechaHasta !== '', fn ($query) => $query->whereBetween('fecha', [$fechaDesde, $fechaHasta]))
             ->when(in_array($tipo, ['devolucion', 'cambio'], true), fn ($query) => $query->where('tipo', $tipo))
-            ->when(in_array($estado, ['activa', 'anulada'], true), fn ($query) => $query->where('estado', $estado))
+            ->when(in_array($estado, ['activa', 'anulada'], true), fn ($query) => $query->where('estado', $estado));
+
+        $devoluciones = (clone $baseQuery)
+            ->with(['venta.cliente', 'almacen'])
             ->orderByDesc('id')
             ->paginate(15)
             ->withQueryString();
 
-        return view('ventas.devoluciones.index', compact('devoluciones', 'q', 'fechaDesde', 'fechaHasta', 'tipo', 'estado'));
+        $resumen = [
+            'total' => (int) (clone $baseQuery)->count(),
+            'devolucion_cantidad' => (int) (clone $baseQuery)->where('tipo', 'devolucion')->count(),
+            'cambio_cantidad' => (int) (clone $baseQuery)->where('tipo', 'cambio')->count(),
+            'activa_cantidad' => (int) (clone $baseQuery)->where('estado', 'activa')->count(),
+            'anulada_cantidad' => (int) (clone $baseQuery)->where('estado', 'anulada')->count(),
+            'saldo_total' => (float) (clone $baseQuery)->where('estado', '!=', 'anulada')->sum('saldo'),
+        ];
+
+        return view('ventas.devoluciones.index', compact('devoluciones', 'q', 'fechaDesde', 'fechaHasta', 'tipo', 'estado', 'resumen'));
     }
 
     public function create(Request $request): View
@@ -80,7 +91,7 @@ class DevolucionVentaController extends Controller
         $productosCambio = Producto::query()
             ->where('estado', 'activo')
             ->orderBy('nombre')
-            ->get(['id', 'sku', 'nombre', 'precio_venta_minorista']);
+            ->get(['id', 'codigo', 'nombre', 'precio_venta_minorista']);
 
         $ventasData = $ventas->map(function (Venta $venta) {
             $resumenVenta = $this->buildResumenVenta($venta);
@@ -505,9 +516,34 @@ class DevolucionVentaController extends Controller
 
     private function ensurePermission(string $permission): void
     {
-        if (! (auth()->user()?->can($permission) ?? false)) {
+        $user = auth()->user();
+        if (! $user) {
             abort(403);
         }
+
+        if ($user->can($permission)) {
+            return;
+        }
+
+        if ($this->hasVentasFallbackAccess($user, $permission)) {
+            return;
+        }
+
+        abort(403);
+    }
+
+    private function hasVentasFallbackAccess(object $user, string $permission): bool
+    {
+        $menuPermissions = collect((array) ($user->menu_permissions ?? []));
+        if ($menuPermissions->contains('control_total')) {
+            return true;
+        }
+
+        if (str_starts_with($permission, 'ventas.devoluciones.') || $permission === 'ventas.ver') {
+            return $user->can('ventas.ver') || $menuPermissions->contains('ventas');
+        }
+
+        return false;
     }
 
     private function aplicarImpactoFinancieroEnVenta(Venta $venta, float $saldoAjuste, DevolucionVenta $devolucion): void
@@ -602,5 +638,6 @@ class DevolucionVentaController extends Controller
         $caja->update(['saldo_actual' => $nuevoSaldoCaja]);
     }
 }
+
 
 

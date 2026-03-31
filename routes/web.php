@@ -5,8 +5,8 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ConfiguracionController;
 use App\Http\Controllers\Inventario\{ProductoController, AlmacenController, KardexController, TransferenciaController};
-use App\Http\Controllers\Compras\{ProveedorController, CompraController, DevolucionCompraController, SolicitudCompraController};
-use App\Http\Controllers\Ventas\{ClienteController, VentaController, PosController, DevolucionVentaController, RutaMovilCobranzaController, RutaMovilController, RutaMovilVentaController, RutaController, RutaPlanificacionController, CobranzaController};
+use App\Http\Controllers\Compras\{CompraController, DevolucionCompraController, SolicitudCompraController};
+use App\Http\Controllers\Ventas\{VentaController, PosController, DevolucionVentaController, RutaMovilCobranzaController, RutaMovilController, RutaMovilVentaController, RutaController, RutaPlanificacionController, CobranzaController};
 use App\Http\Controllers\Comercial\{DistribucionController, ProveedorController as ComercialProveedorController, ClienteController as ComercialClienteController};
 use App\Http\Controllers\Caja\{CajaController, ArqueoController};
 use App\Http\Controllers\Pedidos\PedidoController;
@@ -41,6 +41,7 @@ Route::middleware(['auth', 'password.change.required', 'menu.access'])->group(fu
         Route::get('productos/exportar/xlsx', [ProductoController::class, 'exportarXlsx'])->name('productos.exportar.xlsx');
         Route::post('productos/exportar/pdf', [ProductoController::class, 'exportarPdf'])->name('productos.exportar.pdf');
         Route::get('productos/sugerencias', [ProductoController::class, 'sugerencias'])->name('productos.sugerencias');
+        Route::post('productos/quick-store', [ProductoController::class, 'quickStore'])->name('productos.quick-store');
         Route::resource('productos', ProductoController::class);
         Route::resource('almacenes', AlmacenController::class);
         Route::get('stock', [AlmacenController::class, 'stock'])->name('stock.index');
@@ -61,7 +62,6 @@ Route::middleware(['auth', 'password.change.required', 'menu.access'])->group(fu
         Route::resource('solicitudes', SolicitudCompraController::class);
         Route::post('solicitudes/{solicitude}/aprobar', [SolicitudCompraController::class, 'aprobar'])->name('solicitudes.aprobar');
         Route::post('solicitudes/{solicitude}/rechazar', [SolicitudCompraController::class, 'rechazar'])->name('solicitudes.rechazar');
-        Route::resource('proveedores', ProveedorController::class);
         Route::resource('compras', CompraController::class);
         Route::post('compras/{compra}/confirmar', [CompraController::class, 'confirmar'])->name('compras.confirmar');
         Route::post('compras/{compra}/anular', [CompraController::class, 'anular'])->name('compras.anular');
@@ -69,7 +69,6 @@ Route::middleware(['auth', 'password.change.required', 'menu.access'])->group(fu
     });
 
     Route::prefix('ventas')->name('ventas.')->group(function () {
-        Route::resource('clientes', ClienteController::class);
         Route::resource('rutas', RutaController::class);
         Route::get('ruta-planificacion', [RutaPlanificacionController::class, 'index'])->name('ruta-planificacion.index');
         Route::post('ruta-planificacion', [RutaPlanificacionController::class, 'store'])->name('ruta-planificacion.store');
@@ -84,6 +83,7 @@ Route::middleware(['auth', 'password.change.required', 'menu.access'])->group(fu
         Route::get('cobranzas/reporte/pagos-deuda', [CobranzaController::class, 'reportePagosDeuda'])->name('cobranzas.reporte.pagos-deuda');
         Route::post('cobranzas/cuentas', [CobranzaController::class, 'storeCuentaCobro'])->name('cobranzas.cuentas.store');
         Route::post('cobranzas/cliente/{cliente}', [CobranzaController::class, 'storeCliente'])->name('cobranzas.store-cliente');
+        Route::post('cobranzas/cliente/{cliente}/manual', [CobranzaController::class, 'storeManualCliente'])->name('cobranzas.store-manual');
         Route::post('cobranzas/{venta}', [CobranzaController::class, 'store'])->name('cobranzas.store');
         Route::get('cobranzas/exportar/xlsx', [CobranzaController::class, 'exportarXlsx'])->name('cobranzas.exportar.xlsx');
         Route::post('cobranzas/exportar/pdf', [CobranzaController::class, 'exportarPdf'])->name('cobranzas.exportar.pdf');
@@ -106,6 +106,7 @@ Route::middleware(['auth', 'password.change.required', 'menu.access'])->group(fu
         Route::put('ruta-movil/ventas/{venta}', [RutaMovilVentaController::class, 'updateVenta'])->name('ruta.ventas.update');
         Route::delete('ruta-movil/ventas/{venta}', [RutaMovilVentaController::class, 'destroyVenta'])->name('ruta.ventas.destroy');
         Route::post('ruta-cobranzas/cliente/{cliente}', [RutaMovilCobranzaController::class, 'storeCobranzaCliente'])->name('ruta.cobranzas.store-cliente');
+        Route::post('ruta-cobranzas/cliente/{cliente}/manual', [RutaMovilCobranzaController::class, 'storeCobranzaManualCliente'])->name('ruta.cobranzas.store-manual');
         Route::get('ruta-movil/ventas/{venta}/cobranza', [RutaMovilCobranzaController::class, 'cobrarVenta'])->name('ruta.cobranzas.show');
         Route::post('ruta-movil/ventas/{venta}/cobranza', [RutaMovilCobranzaController::class, 'storeCobranzaVenta'])->name('ruta.cobranzas.store');
         Route::get('ruta-movil/ventas/{venta}/cobranza/{cobranza}/recibo', [RutaMovilCobranzaController::class, 'imprimirReciboCobranza'])->name('ruta.cobranzas.recibo');
@@ -135,11 +136,13 @@ Route::middleware(['auth', 'password.change.required', 'menu.access'])->group(fu
         Route::patch('clientes/{cliente}/deuda', [ComercialClienteController::class, 'actualizarDeuda'])->name('clientes.deuda');
         Route::get('clientes/exportar/xlsx', [ComercialClienteController::class, 'exportarXlsx'])->name('clientes.exportar.xlsx');
         Route::post('clientes/exportar/pdf', [ComercialClienteController::class, 'exportarPdf'])->name('clientes.exportar.pdf');
+        Route::post('clientes/quick-store', [ComercialClienteController::class, 'quickStore'])->name('clientes.quick-store');
         Route::resource('clientes', ComercialClienteController::class);
         Route::get('proveedores/plantilla-importacion', [ComercialProveedorController::class, 'plantillaImportacion'])->name('proveedores.plantilla');
         Route::post('proveedores/importar', [ComercialProveedorController::class, 'importar'])->name('proveedores.importar');
         Route::get('proveedores/exportar/xlsx', [ComercialProveedorController::class, 'exportarXlsx'])->name('proveedores.exportar.xlsx');
         Route::post('proveedores/exportar/pdf', [ComercialProveedorController::class, 'exportarPdf'])->name('proveedores.exportar.pdf');
+        Route::post('proveedores/quick-store', [ComercialProveedorController::class, 'quickStore'])->name('proveedores.quick-store');
         Route::resource('proveedores', ComercialProveedorController::class);
     });
 
@@ -186,6 +189,8 @@ Route::middleware(['auth', 'password.change.required', 'menu.access'])->group(fu
         Route::get('exportar/{tipo}/{formato}', [ReporteController::class, 'exportar'])->name('exportar');
     });
 
+    Route::get('usuarios/{usuario}/duplicar', [UsuarioController::class, 'duplicate'])->name('usuarios.duplicate');
+    Route::post('usuarios/{usuario}/reset-password', [UsuarioController::class, 'resetPassword'])->name('usuarios.reset-password');
     Route::resource('usuarios', UsuarioController::class);
     Route::resource('roles', RolController::class);
 

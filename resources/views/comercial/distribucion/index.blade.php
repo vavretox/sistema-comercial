@@ -140,7 +140,7 @@
                 <thead>
                     <tr>
                         <th>Producto</th>
-                        <th>SKU</th>
+                        <th>Codigo</th>
                         <th>Cantidad total</th>
                     </tr>
                 </thead>
@@ -148,7 +148,7 @@
                     @forelse($resumenProductos as $item)
                         <tr>
                             <td>{{ $item->producto }}</td>
-                            <td>{{ $item->sku ?: '-' }}</td>
+                            <td>{{ $item->codigo ?: '-' }}</td>
                             <td>{{ number_format((float) $item->cantidad, 2) }}</td>
                         </tr>
                     @empty
@@ -245,7 +245,7 @@
                         <thead>
                             <tr>
                                 <th>Producto</th>
-                                <th>SKU</th>
+                                <th>Codigo</th>
                                 <th>Cantidad</th>
                                 <th>Precio</th>
                                 <th>Subtotal</th>
@@ -255,7 +255,7 @@
                             @foreach($venta->detalles as $detalle)
                                 <tr>
                                     <td>{{ $detalle->producto?->nombre ?? 'Producto eliminado' }}</td>
-                                    <td>{{ $detalle->producto?->sku ?: '-' }}</td>
+                                    <td>{{ $detalle->producto?->codigo ?: '-' }}</td>
                                     <td>{{ number_format((float) $detalle->cantidad, 2) }}</td>
                                     <td>Bs {{ number_format((float) $detalle->precio_unitario, 2) }}</td>
                                     <td>Bs {{ number_format((float) $detalle->subtotal, 2) }}</td>

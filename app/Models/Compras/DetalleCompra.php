@@ -17,7 +17,6 @@ class DetalleCompra extends BaseModel
         'subtotal' => 'float',
         'factor_presentacion' => 'float',
         'cantidad_presentacion' => 'float',
-        'costo_unitario_presentacion' => 'float',
         'fecha_vencimiento' => 'date',
     ];
 

@@ -12,7 +12,7 @@
     <div class="page-header">
         <div>
             <h1>{{ $producto->nombre }}</h1>
-            <div class="help">SKU: {{ $producto->sku }} @if($producto->codigo_barras) | Cod. barras: {{ $producto->codigo_barras }} @endif</div>
+            <div class="help">Codigo: {{ $producto->codigo }} @if($producto->codigo_barras) | Cod. barras: {{ $producto->codigo_barras }} @endif</div>
         </div>
         <div class="actions">
             <a href="{{ route('inventario.productos.edit', $producto) }}" class="btn">Editar</a>
@@ -230,11 +230,11 @@
             @else
                 <div class="table-wrap">
                     <table>
-                        <thead><tr><th>SKU</th><th>Producto</th><th>Marca</th><th></th></tr></thead>
+                        <thead><tr><th>Codigo</th><th>Producto</th><th>Marca</th><th></th></tr></thead>
                         <tbody>
                         @foreach($sugeridos as $p)
                             <tr>
-                                <td>{{ $p->sku }}</td>
+                                <td>{{ $p->codigo }}</td>
                                 <td>{{ $p->nombre }}</td>
                                 <td>{{ $p->marca->nombre ?? '-' }}</td>
                                 <td><a class="btn" href="{{ route('inventario.productos.show', $p) }}">Ver</a></td>
@@ -256,11 +256,11 @@
             @else
                 <div class="table-wrap">
                     <table>
-                        <thead><tr><th>SKU</th><th>Producto</th><th>Precio venta</th><th></th></tr></thead>
+                        <thead><tr><th>Codigo</th><th>Producto</th><th>Precio venta</th><th></th></tr></thead>
                         <tbody>
                         @foreach($sustitutos as $p)
                             <tr>
-                                <td>{{ $p->sku }}</td>
+                                <td>{{ $p->codigo }}</td>
                                 <td>{{ $p->nombre }}</td>
                                 <td>{{ number_format((float) $p->precio_venta_minorista, 2) }}</td>
                                 <td><a class="btn" href="{{ route('inventario.productos.show', $p) }}">Ver</a></td>

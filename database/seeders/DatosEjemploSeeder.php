@@ -75,7 +75,7 @@ class DatosEjemploSeeder extends Seeder
 
         if ($catGolosinas && $unidad) {
             Producto::firstOrCreate(
-                ['sku' => 'GOL-0001'],
+                ['codigo' => 'GOL-0001'],
                 [
                     'codigo_barras' => '789000000001',
                     'nombre' => 'Caramelo surtido',
@@ -101,7 +101,7 @@ class DatosEjemploSeeder extends Seeder
 
         if ($catHigiene && $unidad) {
             Producto::firstOrCreate(
-                ['sku' => 'HIG-0001'],
+                ['codigo' => 'HIG-0001'],
                 [
                     'codigo_barras' => '789000000002',
                     'nombre' => 'Jabón de tocador',
@@ -140,3 +140,4 @@ class DatosEjemploSeeder extends Seeder
         }
     }
 }
+

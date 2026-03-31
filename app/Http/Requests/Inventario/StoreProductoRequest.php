@@ -22,7 +22,7 @@ class StoreProductoRequest extends FormRequest
         $productoId = is_object($producto) ? $producto->id : $producto;
 
         return [
-            'sku' => ['required', 'string', 'max:100', Rule::unique('productos', 'sku')->ignore($productoId)],
+            'codigo' => ['required', 'string', 'max:100', Rule::unique('productos', 'codigo')->ignore($productoId)],
             'codigo_barras' => ['nullable', 'string', 'max:100', Rule::unique('productos', 'codigo_barras')->ignore($productoId)],
             'nombre' => ['required', 'string', 'max:255'],
             'categoria_id' => ['nullable', 'integer', 'exists:categorias,id', 'required_without:categoria_nombre_nueva'],
@@ -58,7 +58,7 @@ class StoreProductoRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $this->merge([
-            'sku' => strtoupper(preg_replace('/\s+/', '', (string) $this->input('sku', ''))),
+            'codigo' => strtoupper(preg_replace('/\s+/', '', (string) $this->input('codigo', ''))),
             'control_lote' => $this->boolean('control_lote'),
             'control_vencimiento' => $this->boolean('control_vencimiento'),
             'precio_compra' => $this->input('precio_compra', 0),

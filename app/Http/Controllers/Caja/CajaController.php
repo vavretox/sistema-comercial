@@ -22,8 +22,23 @@ class CajaController extends Controller
 
     public function index(Request $request): View
     {
-        $userId = (int) ($request->user()?->id ?? 0);
-        $caja = $this->cajaService->cajaActivaParaUsuario($userId);
+        $user = $request->user();
+        $userId = (int) ($user?->id ?? 0);
+        $isAdmin = strtoupper((string) ($user?->user_type ?? '')) === 'ADMINISTRADOR'
+            || ($user?->hasRole('Administrador') ?? false)
+            || ($user?->hasRole('ADMINISTRADOR') ?? false);
+        $cajasAbiertas = $isAdmin
+            ? Caja::query()
+                ->with('usuario')
+                ->where('estado', 'abierta')
+                ->latest('abierta_at')
+                ->latest('id')
+                ->get()
+            : collect();
+        $selectedCajaId = $isAdmin ? (int) $request->query('caja_id', 0) : 0;
+        $caja = $selectedCajaId > 0
+            ? Caja::query()->with('usuario')->find($selectedCajaId)
+            : $this->cajaService->cajaActivaParaUsuario($userId);
 
         $movimientos = collect();
         $resumen = [
@@ -48,7 +63,7 @@ class CajaController extends Controller
 
         $arqueos = Arqueo::query()
             ->with(['caja.usuario', 'creador'])
-            ->when($userId > 0, function ($query) use ($userId) {
+            ->when(! $isAdmin && $userId > 0, function ($query) use ($userId) {
                 $query->whereHas('caja', function ($cajaQuery) use ($userId) {
                     $cajaQuery->where('usuario_id', $userId);
                 });
@@ -60,12 +75,12 @@ class CajaController extends Controller
 
         $cajasRecientes = Caja::query()
             ->with('usuario')
-            ->when($userId > 0, fn ($query) => $query->where('usuario_id', $userId))
+            ->when(! $isAdmin && $userId > 0, fn ($query) => $query->where('usuario_id', $userId))
             ->latest('id')
             ->limit(8)
             ->get();
 
-        return view('caja.index', compact('caja', 'movimientos', 'resumen', 'arqueos', 'cajasRecientes'));
+        return view('caja.index', compact('caja', 'movimientos', 'resumen', 'arqueos', 'cajasRecientes', 'isAdmin', 'cajasAbiertas', 'selectedCajaId'));
     }
 
     public function apertura(Request $request): View|RedirectResponse
@@ -113,13 +128,25 @@ class CajaController extends Controller
             'saldo_fisico.min' => 'El saldo fisico no puede ser negativo.',
         ]);
 
-        $caja = $this->cajaService->cajaActivaParaUsuario((int) ($request->user()?->id ?? 0));
+        $user = $request->user();
+        $userId = (int) ($user?->id ?? 0);
+        $isAdmin = strtoupper((string) ($user?->user_type ?? '')) === 'ADMINISTRADOR'
+            || ($user?->hasRole('Administrador') ?? false)
+            || ($user?->hasRole('ADMINISTRADOR') ?? false);
+        $targetCajaId = (int) $request->input('caja_id', 0);
+        $caja = ($isAdmin && $targetCajaId > 0)
+            ? Caja::query()->find($targetCajaId)
+            : $this->cajaService->cajaActivaParaUsuario($userId);
+
         if (! $caja) {
             return redirect()->route('caja.apertura')->with('warning', 'No tienes una caja abierta para cerrar.');
         }
+        if ($caja->estado !== 'abierta') {
+            return back()->with('warning', 'La caja seleccionada ya esta cerrada.');
+        }
 
         try {
-            $arqueo = $this->cajaService->cerrarCaja($caja, (float) $data['saldo_fisico'], (int) ($request->user()?->id ?? 0));
+            $arqueo = $this->cajaService->cerrarCaja($caja, (float) $data['saldo_fisico'], $userId);
         } catch (Throwable $e) {
             return back()->with('warning', $e->getMessage())->withInput();
         }
@@ -141,9 +168,20 @@ class CajaController extends Controller
             'concepto.required' => 'Debes indicar el concepto del movimiento.',
         ]);
 
-        $caja = $this->cajaService->cajaActivaParaUsuario((int) ($request->user()?->id ?? 0));
+        $user = $request->user();
+        $userId = (int) ($user?->id ?? 0);
+        $isAdmin = strtoupper((string) ($user?->user_type ?? '')) === 'ADMINISTRADOR'
+            || ($user?->hasRole('Administrador') ?? false)
+            || ($user?->hasRole('ADMINISTRADOR') ?? false);
+        $targetCajaId = (int) $request->input('caja_id', 0);
+        $caja = ($isAdmin && $targetCajaId > 0)
+            ? Caja::query()->find($targetCajaId)
+            : $this->cajaService->cajaActivaParaUsuario($userId);
         if (! $caja) {
             return redirect()->route('caja.apertura')->with('warning', 'No tienes una caja abierta.');
+        }
+        if ($caja->estado !== 'abierta') {
+            return back()->with('warning', 'La caja seleccionada no esta abierta.');
         }
 
         try {
@@ -152,7 +190,7 @@ class CajaController extends Controller
                 (string) $data['tipo'],
                 (float) $data['monto'],
                 (string) $data['concepto'],
-                (int) ($request->user()?->id ?? 0)
+                $userId
             );
         } catch (Throwable $e) {
             return back()->with('warning', $e->getMessage())->withInput();

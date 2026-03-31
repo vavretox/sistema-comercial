@@ -5,6 +5,23 @@
 @media (max-width: 900px) {
   .pedido-show-table table { min-width: 900px; }
 }
+
+.pedido-state {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:8px 12px;
+  border-radius:999px;
+  font-size:12px;
+  font-weight:700;
+}
+
+.pedido-state.pendiente { background:#fef3c7; color:#92400e; }
+.pedido-state.asignado { background:#dbeafe; color:#1d4ed8; }
+.pedido-state.en_ruta { background:#ede9fe; color:#6d28d9; }
+.pedido-state.entregado { background:#dcfce7; color:#166534; }
+.pedido-state.cobrado { background:#ccfbf1; color:#0f766e; }
+.pedido-state.anulado { background:#fee2e2; color:#991b1b; }
 </style>
 
 <div class="stack-14">
@@ -13,6 +30,9 @@
       <div>
         <h1 style="margin:0;">Pedido {{ $pedido->numero }}</h1>
         <div class="page-subtitle">Cliente: {{ $pedido->cliente?->nombre ?? '-' }}</div>
+        <div style="margin-top:10px;">
+          <span class="pedido-state {{ $pedido->estado }}">{{ ucfirst(str_replace('_', ' ', (string) $pedido->estado)) }}</span>
+        </div>
       </div>
       <div class="actions">
         <a class="btn" href="{{ route('pedidos.pedidos.index') }}">Volver</a>
@@ -31,6 +51,11 @@
   </div>
 
   <div class="grid grid-2">
+    <div class="card panel-soft">
+      <div class="panel-title">Lectura operativa</div>
+      <div class="help">Desde aqui puedes revisar el estado actual, confirmar quien lo atiende y actualizar el avance del pedido sin perder el contexto del detalle.</div>
+    </div>
+
     <div class="card panel-soft">
       <div class="panel-title">Datos generales</div>
       <div class="stack-12">
@@ -72,7 +97,7 @@
         <thead>
           <tr>
             <th>Producto</th>
-            <th>SKU</th>
+            <th>Codigo</th>
             <th>Cantidad</th>
             <th>Precio unitario</th>
             <th>Subtotal</th>
@@ -82,7 +107,7 @@
           @forelse($pedido->detalles as $detalle)
             <tr>
               <td>{{ $detalle->producto?->nombre ?? '-' }}</td>
-              <td>{{ $detalle->producto?->sku ?? '-' }}</td>
+              <td>{{ $detalle->producto?->codigo ?? '-' }}</td>
               <td>{{ number_format((float) $detalle->cantidad, 2) }}</td>
               <td>Bs {{ number_format((float) $detalle->precio_unitario, 2) }}</td>
               <td>Bs {{ number_format((float) $detalle->subtotal, 2) }}</td>

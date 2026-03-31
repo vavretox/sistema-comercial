@@ -19,6 +19,12 @@ class Venta extends BaseModel
     protected $casts = [
         'fecha' => 'date',
         'anulada_at' => 'datetime',
+        'subtotal' => 'float',
+        'descuento' => 'float',
+        'impuesto' => 'float',
+        'total' => 'float',
+        'monto_pagado' => 'float',
+        'saldo' => 'float',
     ];
 
     public function cliente(): BelongsTo
@@ -34,6 +40,11 @@ class Venta extends BaseModel
     public function caja(): BelongsTo
     {
         return $this->belongsTo(Caja::class);
+    }
+
+    public function cuentaCobro(): BelongsTo
+    {
+        return $this->belongsTo(CuentaCobro::class, 'cuenta_cobro_id');
     }
 
     public function vendedor(): BelongsTo

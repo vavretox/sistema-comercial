@@ -2,15 +2,18 @@
 
 namespace App\Http\Controllers\Ventas;
 
+use App\Http\Controllers\Concerns\InteractsWithSimpleSheets;
 use App\Http\Controllers\Controller;
 use App\Models\Caja\Caja;
 use App\Models\Caja\MovimientoCaja;
 use App\Models\User;
 use App\Models\Ventas\Cliente;
 use App\Models\Ventas\Cobranza;
+use App\Models\Ventas\CobranzaManualCliente;
 use App\Models\Ventas\CuentaCobro;
 use App\Models\Ventas\RutaVenta;
 use App\Models\Ventas\Venta;
+use App\Services\CobranzaService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,6 +24,13 @@ use Throwable;
 
 class CobranzaController extends Controller
 {
+    use InteractsWithSimpleSheets;
+
+    public function __construct(
+        private readonly CobranzaService $cobranzaService,
+    ) {
+    }
+
     private array $columnasExport = [
         'numero' => 'NUMERO',
         'fecha' => 'FECHA',
@@ -50,10 +60,14 @@ class CobranzaController extends Controller
         $vendedorId = (int) $request->query('vendedor_id', 0);
         $rutaId = (int) $request->query('ruta_id', 0);
         $mostrarDetalleClientes = $q !== ''
+            || $estado !== ''
+            || $situacion !== ''
             || $fechaVentaDesde !== ''
             || $fechaVentaHasta !== ''
             || $fechaPagoDesde !== ''
-            || $fechaPagoHasta !== '';
+            || $fechaPagoHasta !== ''
+            || $vendedorId > 0
+            || $rutaId > 0;
 
         $ventasBase = $this->queryCobranzas($request);
 
@@ -62,6 +76,8 @@ class CobranzaController extends Controller
         $resumen = [
             'clientes' => 0,
             'ventas_credito' => 0,
+            'ventas_pendientes' => 0,
+            'ventas_pagadas' => 0,
             'monto_total' => 0.0,
             'saldo_total' => 0.0,
             'cobrado_total' => 0.0,
@@ -70,8 +86,14 @@ class CobranzaController extends Controller
         if ($mostrarDetalleClientes) {
             $ventas = (clone $ventasBase)
                 ->with([
-                    'cliente:id,nombre,company_name,telefono,ruta_venta_id',
+                    'cliente:id,nombre,company_name,telefono,ruta_venta_id,deuda_manual',
                     'cliente.rutaVenta:id,nombre,vendedor_id',
+                    'cliente.cobranzasManual' => fn ($q2) => $q2
+                        ->with('cuentaCobro')
+                        ->when($fechaPagoDesde !== '', fn ($sub) => $sub->whereDate('fecha', '>=', $fechaPagoDesde))
+                        ->when($fechaPagoHasta !== '', fn ($sub) => $sub->whereDate('fecha', '<=', $fechaPagoHasta))
+                        ->latest('fecha')
+                        ->latest('id'),
                     'vendedor:id,name,first_name,last_name',
                     'cobranzas' => fn ($q2) => $q2
                         ->with('cuentaCobro')
@@ -88,6 +110,8 @@ class CobranzaController extends Controller
             $resumen = [
                 'clientes' => (int) $ventas->pluck('cliente_id')->filter()->unique()->count(),
                 'ventas_credito' => (int) $ventas->count(),
+                'ventas_pendientes' => (int) $ventas->filter(fn ($venta) => (float) ($venta->saldo ?? 0) > 0.009)->count(),
+                'ventas_pagadas' => (int) $ventas->filter(fn ($venta) => (float) ($venta->saldo ?? 0) <= 0.009)->count(),
                 'monto_total' => (float) $ventas->sum('total'),
                 'saldo_total' => (float) $ventas->sum('saldo'),
                 'cobrado_total' => (float) $ventas->sum('monto_pagado'),
@@ -98,7 +122,7 @@ class CobranzaController extends Controller
                 ->map(function ($ventasCliente) {
                     $cliente = $ventasCliente->first()?->cliente;
 
-                    $historialPagos = $ventasCliente
+                    $historialPagosVentas = $ventasCliente
                         ->flatMap(function ($venta) {
                             return $venta->cobranzas->map(function ($cobranza) use ($venta) {
                                 $fecha = $cobranza->fecha ? \Illuminate\Support\Carbon::parse($cobranza->fecha) : null;
@@ -107,6 +131,7 @@ class CobranzaController extends Controller
                                     'fecha' => $fecha,
                                     'fecha_label' => $fecha?->format('d/m/Y') ?? '-',
                                     'monto' => (float) $cobranza->monto,
+                                    'tipo' => 'Venta',
                                     'metodo' => (string) ($cobranza->metodo ?? ''),
                                     'cuenta' => (string) ($cobranza->cuentaCobro?->nombre ?? ''),
                                     'observacion' => (string) ($cobranza->observacion ?? ''),
@@ -115,9 +140,32 @@ class CobranzaController extends Controller
                                     'id' => (int) $cobranza->id,
                                 ];
                             });
-                        })
+                        });
+
+                    $historialPagosManual = collect($cliente?->cobranzasManual ?? [])
+                        ->map(function ($cobranza) {
+                            $fecha = $cobranza->fecha ? \Illuminate\Support\Carbon::parse($cobranza->fecha) : null;
+
+                            return [
+                                'fecha' => $fecha,
+                                'fecha_label' => $fecha?->format('d/m/Y') ?? '-',
+                                'monto' => (float) $cobranza->monto,
+                                'tipo' => 'Deuda manual',
+                                'metodo' => (string) ($cobranza->metodo ?? ''),
+                                'cuenta' => (string) ($cobranza->cuentaCobro?->nombre ?? ''),
+                                'observacion' => (string) ($cobranza->observacion ?? ''),
+                                'venta_numero' => '',
+                                'sort_key' => $fecha?->timestamp ?? 0,
+                                'id' => (int) $cobranza->id,
+                            ];
+                        });
+
+                    $historialPagos = $historialPagosVentas
+                        ->concat($historialPagosManual)
                         ->sortByDesc(fn ($item) => sprintf('%010d-%010d', $item['sort_key'], $item['id']))
                         ->values();
+
+                    $deudaManual = (float) ($cliente?->deuda_manual ?? 0);
 
                     return [
                         'cliente_id' => (int) ($cliente?->id ?? 0),
@@ -130,12 +178,95 @@ class CobranzaController extends Controller
                         'total_credito' => (float) $ventasCliente->sum('total'),
                         'total_cobrado' => (float) $ventasCliente->sum('monto_pagado'),
                         'total_debe' => (float) $ventasCliente->sum('saldo'),
+                        'deuda_manual' => $deudaManual,
+                        'pendiente_total' => (float) $ventasCliente->sum('saldo') + $deudaManual,
                         'historial_pagos' => $historialPagos,
                     ];
                 })
+                ->keyBy(fn ($clienteItem) => (int) $clienteItem['cliente_id']);
+
+            $clientesSoloManual = Cliente::query()
+                ->with([
+                    'rutaVenta:id,nombre,vendedor_id',
+                    'cobranzasManual' => fn ($q2) => $q2
+                        ->with('cuentaCobro')
+                        ->when($fechaPagoDesde !== '', fn ($sub) => $sub->whereDate('fecha', '>=', $fechaPagoDesde))
+                        ->when($fechaPagoHasta !== '', fn ($sub) => $sub->whereDate('fecha', '<=', $fechaPagoHasta))
+                        ->latest('fecha')
+                        ->latest('id'),
+                ])
+                ->where('deuda_manual', '>', 0)
+                ->when(in_array($situacion, ['pagadas', 'anuladas'], true), fn ($query) => $query->whereRaw('1 = 0'))
+                ->when($q !== '', function ($query) use ($q) {
+                    $query->where(function ($sub) use ($q) {
+                        $sub->where('nombre', 'like', "%{$q}%")
+                            ->orWhere('company_name', 'like', "%{$q}%")
+                            ->orWhere('telefono', 'like', "%{$q}%");
+                    });
+                })
+                ->when($rutaId > 0, fn ($query) => $query->where('ruta_venta_id', $rutaId))
+                ->when($vendedorId > 0, fn ($query) => $query->whereHas('rutaVenta', fn ($rutaQuery) => $rutaQuery->where('vendedor_id', $vendedorId)))
+                ->when($fechaPagoDesde !== '' || $fechaPagoHasta !== '', function ($query) use ($fechaPagoDesde, $fechaPagoHasta) {
+                    $query->whereHas('cobranzasManual', function ($manualQuery) use ($fechaPagoDesde, $fechaPagoHasta) {
+                        $manualQuery
+                            ->when($fechaPagoDesde !== '', fn ($sub) => $sub->whereDate('fecha', '>=', $fechaPagoDesde))
+                            ->when($fechaPagoHasta !== '', fn ($sub) => $sub->whereDate('fecha', '<=', $fechaPagoHasta));
+                    });
+                })
+                ->whereNotIn('id', $clientesCobranza->keys()->all())
+                ->orderBy('nombre')
+                ->get()
+                ->map(function (Cliente $cliente) {
+                    $historialPagos = collect($cliente->cobranzasManual ?? [])
+                        ->map(function ($cobranza) {
+                            $fecha = $cobranza->fecha ? \Illuminate\Support\Carbon::parse($cobranza->fecha) : null;
+
+                            return [
+                                'fecha' => $fecha,
+                                'fecha_label' => $fecha?->format('d/m/Y') ?? '-',
+                                'monto' => (float) $cobranza->monto,
+                                'tipo' => 'Deuda manual',
+                                'metodo' => (string) ($cobranza->metodo ?? ''),
+                                'cuenta' => (string) ($cobranza->cuentaCobro?->nombre ?? ''),
+                                'observacion' => (string) ($cobranza->observacion ?? ''),
+                                'venta_numero' => '',
+                                'sort_key' => $fecha?->timestamp ?? 0,
+                                'id' => (int) $cobranza->id,
+                            ];
+                        })
+                        ->sortByDesc(fn ($item) => sprintf('%010d-%010d', $item['sort_key'], $item['id']))
+                        ->values();
+
+                    return [
+                        'cliente_id' => (int) $cliente->id,
+                        'cliente_nombre' => (string) ($cliente->nombre ?? 'Sin cliente'),
+                        'cliente_empresa' => (string) ($cliente->company_name ?? ''),
+                        'cliente_telefono' => (string) ($cliente->telefono ?? ''),
+                        'ruta_nombre' => (string) ($cliente->rutaVenta?->nombre ?? ''),
+                        'ventas' => collect(),
+                        'ventas_count' => 0,
+                        'total_credito' => 0.0,
+                        'total_cobrado' => 0.0,
+                        'total_debe' => 0.0,
+                        'deuda_manual' => (float) ($cliente->deuda_manual ?? 0),
+                        'pendiente_total' => (float) ($cliente->deuda_manual ?? 0),
+                        'historial_pagos' => $historialPagos,
+                    ];
+                });
+
+            $clientesCobranza = $clientesCobranza
+                ->concat($clientesSoloManual->keyBy(fn ($clienteItem) => (int) $clienteItem['cliente_id']))
                 ->sortBy(fn ($clienteItem) => mb_strtolower($clienteItem['cliente_nombre']))
                 ->values();
+
+            $resumen['clientes'] = (int) $clientesCobranza->count();
+            $resumen['saldo_total'] = (float) $clientesCobranza->sum('total_debe');
+            $resumen['deuda_manual_total'] = (float) $clientesCobranza->sum('deuda_manual');
+            $resumen['pendiente_total'] = (float) $clientesCobranza->sum('pendiente_total');
         }
+
+        $resumen['deuda_manual_total'] = (float) ($resumen['deuda_manual_total'] ?? 0);
+        $resumen['pendiente_total'] = (float) ($resumen['pendiente_total'] ?? ($resumen['saldo_total'] + $resumen['deuda_manual_total']));
 
         $cuentasCobro = CuentaCobro::query()
             ->where('activo', true)
@@ -144,7 +275,8 @@ class CobranzaController extends Controller
 
         $vendedores = User::query()
             ->where(function ($query) {
-                $query->whereIn('id', Venta::query()->select('vendedor_id')->whereNotNull('vendedor_id')->distinct())
+                $query->whereIn('user_type', ['VENDEDOR', 'DISTRIBUIDOR'])
+                    ->orWhereIn('id', Venta::query()->select('vendedor_id')->whereNotNull('vendedor_id')->distinct())
                     ->orWhereIn('id', RutaVenta::query()->select('vendedor_id')->whereNotNull('vendedor_id')->distinct());
             })
             ->orderBy('name')
@@ -401,51 +533,14 @@ class CobranzaController extends Controller
 
     public function store(Request $request, Venta $venta): RedirectResponse
     {
-        if ($venta->estado !== 'confirmada') {
-            return back()->with('warning', 'Solo se pueden registrar cobranzas en ventas confirmadas.');
-        }
-
-        if ((float) $venta->saldo <= 0) {
-            return back()->with('warning', 'Esta venta ya no tiene saldo pendiente.');
-        }
-
         $data = $this->validateCobranzaData($request);
-        $metodo = trim((string) ($data['metodo'] ?? ''));
-        $cuentaCobroId = (int) ($data['cuenta_cobro_id'] ?? 0);
-        if (in_array($metodo, ['QR', 'TRANSFERENCIA', 'DEPOSITO'], true) && $cuentaCobroId <= 0) {
-            return back()->with('warning', 'Cuando el cobro es por QR, transferencia o deposito debes indicar la cuenta de destino.')->withInput();
-        }
-
-        $monto = round((float) $data['monto'], 2);
-        $saldoActual = round((float) $venta->saldo, 2);
-        if ($monto > $saldoActual) {
-            return back()->with('warning', 'El monto del cobro no puede superar el saldo pendiente de Bs ' . number_format($saldoActual, 2) . '.');
-        }
 
         try {
-            $cajaNombre = null;
-            DB::transaction(function () use ($venta, $data, $monto, $saldoActual, $metodo, $cuentaCobroId, &$cajaNombre) {
-                $ventaActual = Venta::query()
-                    ->whereKey($venta->id)
-                    ->lockForUpdate()
-                    ->first();
-
-                if (! $ventaActual || $ventaActual->estado !== 'confirmada') {
-                    throw new \RuntimeException('La venta ya no esta disponible para cobranza.');
-                }
-
-                $saldoVigente = round((float) $ventaActual->saldo, 2);
-                if ($saldoVigente <= 0) {
-                    throw new \RuntimeException('Esta venta ya no tiene saldo pendiente.');
-                }
-
-                if ($monto > $saldoVigente) {
-                    throw new \RuntimeException('El monto del cobro no puede superar el saldo pendiente de Bs ' . number_format($saldoVigente, 2) . '.');
-                }
-
-                $this->aplicarCobranzaVenta($ventaActual, $data, $monto);
-                $cajaNombre = $this->registrarIngresoCaja($monto, 'Cobranza venta ' . $ventaActual->numero);
-            });
+            $cajaNombre = $this->cobranzaService->registrarCobranzaVenta(
+                $venta,
+                $data,
+                (float) $data['monto']
+            );
         } catch (Throwable $e) {
             return back()->with('warning', 'No se pudo registrar la cobranza: ' . $e->getMessage());
         }
@@ -463,11 +558,6 @@ class CobranzaController extends Controller
     public function storeCliente(Request $request, Cliente $cliente): RedirectResponse
     {
         $data = $this->validateCobranzaData($request);
-        $metodo = trim((string) ($data['metodo'] ?? ''));
-        $cuentaCobroId = (int) ($data['cuenta_cobro_id'] ?? 0);
-        if (in_array($metodo, ['QR', 'TRANSFERENCIA', 'DEPOSITO'], true) && $cuentaCobroId <= 0) {
-            return back()->with('warning', 'Cuando el cobro es por QR, transferencia o deposito debes indicar la cuenta de destino.')->withInput();
-        }
 
         $ventaIds = collect((array) $request->input('venta_ids', []))
             ->map(fn ($id) => (int) $id)
@@ -475,65 +565,60 @@ class CobranzaController extends Controller
             ->values()
             ->all();
 
-        if ($ventaIds === []) {
-            return back()->with('warning', 'Debes indicar las ventas del cliente a las que se aplicara el cobro.')->withInput();
-        }
-
         $montosPorVenta = collect((array) $request->input('montos', []))
             ->mapWithKeys(fn ($montoItem, $ventaId) => [(int) $ventaId => round((float) $montoItem, 2)]);
 
         try {
-            $cajaNombre = null;
-            $ventasAplicadas = 0;
-            $montoTotal = 0.0;
-
-            DB::transaction(function () use ($cliente, $ventaIds, $montosPorVenta, $data, &$cajaNombre, &$ventasAplicadas, &$montoTotal) {
-                $ventas = Venta::query()
-                    ->whereIn('id', $ventaIds)
-                    ->where('cliente_id', $cliente->id)
-                    ->where('tipo', 'credito')
-                    ->where('estado', 'confirmada')
-                    ->where('saldo', '>', 0)
-                    ->orderBy('fecha')
-                    ->orderBy('id')
-                    ->lockForUpdate()
-                    ->get();
-
-                if ($ventas->isEmpty()) {
-                    throw new \RuntimeException('El cliente no tiene ventas pendientes disponibles para cobrar con ese filtro.');
-                }
-
-                foreach ($ventas as $venta) {
-                    $saldoVigente = round((float) $venta->saldo, 2);
-                    $montoAplicado = round((float) ($montosPorVenta->get((int) $venta->id, 0)), 2);
-
-                    if ($saldoVigente <= 0 || $montoAplicado <= 0) {
-                        continue;
-                    }
-
-                    if ($montoAplicado > $saldoVigente) {
-                        throw new \RuntimeException('El monto asignado a la venta ' . $venta->numero . ' no puede superar su saldo pendiente de Bs ' . number_format($saldoVigente, 2) . '.');
-                    }
-
-                    $this->aplicarCobranzaVenta($venta, $data, $montoAplicado);
-                    $ventasAplicadas++;
-                    $montoTotal = round($montoTotal + $montoAplicado, 2);
-                }
-
-                if ($ventasAplicadas === 0 || $montoTotal <= 0) {
-                    throw new \RuntimeException('Debes indicar un monto mayor a cero en al menos una venta seleccionada.');
-                }
-
-                $cajaNombre = $this->registrarIngresoCaja(
-                    $montoTotal,
-                    'Cobranza cliente ' . ($cliente->nombre ?: ('#' . $cliente->id)) . ' (' . $ventasAplicadas . ' ventas)'
-                );
-            });
+            $resultado = $this->cobranzaService->registrarCobranzaCliente(
+                $cliente,
+                $data,
+                $ventaIds,
+                $montosPorVenta->all()
+            );
         } catch (Throwable $e) {
             return back()->with('warning', 'No se pudo registrar la cobranza del cliente: ' . $e->getMessage())->withInput();
         }
 
-        $message = 'Cobranza del cliente registrada correctamente. Se distribuyo en ' . $ventasAplicadas . ' ventas.';
+        $message = 'Cobranza del cliente registrada correctamente. Se distribuyo en ' . $resultado['ventas_aplicadas'] . ' ventas.';
+        if ($resultado['caja_nombre']) {
+            $message .= ' Ingreso registrado en caja: ' . $resultado['caja_nombre'] . '.';
+        } else {
+            $message .= ' No habia caja abierta para registrar el ingreso.';
+        }
+
+        return back()->with('success', $message);
+    }
+
+    public function storeManualCliente(Request $request, Cliente $cliente): RedirectResponse
+    {
+        $data = $request->validate([
+            'fecha' => ['required', 'date'],
+            'monto_manual' => ['required', 'numeric', 'gt:0'],
+            'metodo_manual' => ['nullable', 'string', 'max:80'],
+            'cuenta_cobro_id_manual' => ['nullable', 'integer', 'exists:cuentas_cobro,id'],
+            'observacion_manual' => ['nullable', 'string', 'max:1000'],
+        ], [
+            'fecha.required' => 'La fecha del cobro es obligatoria.',
+            'monto_manual.required' => 'El monto del cobro manual es obligatorio.',
+            'monto_manual.numeric' => 'El monto del cobro manual debe ser numerico.',
+            'monto_manual.gt' => 'El monto del cobro manual debe ser mayor a cero.',
+        ]);
+
+        $payload = [
+            'fecha' => $data['fecha'],
+            'monto' => (float) $data['monto_manual'],
+            'metodo' => trim((string) ($data['metodo_manual'] ?? '')) ?: null,
+            'cuenta_cobro_id' => (int) ($data['cuenta_cobro_id_manual'] ?? 0) > 0 ? (int) $data['cuenta_cobro_id_manual'] : null,
+            'observacion' => trim((string) ($data['observacion_manual'] ?? '')) ?: null,
+        ];
+
+        try {
+            $cajaNombre = $this->registrarCobranzaManualCliente($cliente, $payload);
+        } catch (Throwable $e) {
+            return back()->with('warning', 'No se pudo registrar la cobranza manual del cliente: ' . $e->getMessage())->withInput();
+        }
+
+        $message = 'Cobranza manual del cliente registrada correctamente.';
         if ($cajaNombre) {
             $message .= ' Ingreso registrado en caja: ' . $cajaNombre . '.';
         } else {
@@ -734,180 +819,59 @@ class CobranzaController extends Controller
         return $data;
     }
 
-    private function aplicarCobranzaVenta(Venta $venta, array $data, float $monto): void
+    private function registrarCobranzaManualCliente(Cliente $cliente, array $data): ?string
     {
-        $montoAplicado = round($monto, 2);
-        $saldoVigente = round((float) $venta->saldo, 2);
+        $this->cobranzaService->assertCuentaCobroRequerida($data);
 
-        Cobranza::create([
-            'venta_id' => $venta->id,
-            'fecha' => $data['fecha'],
-            'monto' => $montoAplicado,
-            'metodo' => trim((string) ($data['metodo'] ?? '')) ?: null,
-            'cuenta_cobro_id' => (int) ($data['cuenta_cobro_id'] ?? 0) > 0 ? (int) $data['cuenta_cobro_id'] : null,
-            'observacion' => trim((string) ($data['observacion'] ?? '')) ?: null,
-        ]);
+        $monto = round((float) ($data['monto'] ?? 0), 2);
+        $deudaManualActual = round((float) ($cliente->deuda_manual ?? 0), 2);
 
-        $venta->update([
-            'monto_pagado' => round((float) $venta->monto_pagado + $montoAplicado, 2),
-            'saldo' => round($saldoVigente - $montoAplicado, 2),
-        ]);
-    }
-
-    private function registrarIngresoCaja(float $monto, string $concepto): ?string
-    {
-        $actorId = $this->actorId();
-
-        $caja = Caja::query()
-            ->where('estado', 'abierta')
-            ->where(function ($q) use ($actorId) {
-                $q->where('usuario_id', $actorId)
-                    ->orWhereNull('usuario_id');
-            })
-            ->orderByRaw('CASE WHEN usuario_id = ? THEN 0 ELSE 1 END', [$actorId])
-            ->orderByDesc('id')
-            ->first();
-
-        if (! $caja) {
-            return null;
+        if ($deudaManualActual <= 0) {
+            throw new \RuntimeException('Este cliente no tiene deuda manual pendiente.');
         }
 
-        MovimientoCaja::create([
-            'caja_id' => $caja->id,
-            'tipo' => 'ingreso',
-            'monto' => round($monto, 2),
-            'concepto' => $concepto,
-            'created_by' => $actorId,
-        ]);
-
-        $caja->update([
-            'saldo_actual' => round((float) $caja->saldo_actual + $monto, 2),
-        ]);
-
-        return (string) $caja->nombre;
-    }
-
-    private function xlsxFiles(string $sheetXml, string $sheetName): array
-    {
-        return [
-            '[Content_Types].xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-            . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-            . '<Default Extension="xml" ContentType="application/xml"/>'
-            . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-            . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-            . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
-            . '</Types>',
-            '_rels/.rels' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
-            . '</Relationships>',
-            'xl/workbook.xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
-            . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-            . '<sheets><sheet name="' . htmlspecialchars($sheetName, ENT_XML1 | ENT_COMPAT, 'UTF-8') . '" sheetId="1" r:id="rId1"/></sheets>'
-            . '</workbook>',
-            'xl/_rels/workbook.xml.rels' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-            . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
-            . '</Relationships>',
-            'xl/styles.xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>'
-            . '<fills count="1"><fill><patternFill patternType="none"/></fill></fills>'
-            . '<borders count="1"><border/></borders>'
-            . '<cellStyleXfs count="1"><xf/></cellStyleXfs>'
-            . '<cellXfs count="1"><xf xfId="0"/></cellXfs>'
-            . '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
-            . '</styleSheet>',
-            'xl/worksheets/sheet1.xml' => $sheetXml,
-        ];
-    }
-
-    private function buildXlsxSheetXml(array $rows): string
-    {
-        $rowCount = count($rows);
-        $colCount = 0;
-        foreach ($rows as $row) {
-            $colCount = max($colCount, count($row));
+        if ($monto > $deudaManualActual) {
+            throw new \RuntimeException('El cobro manual no puede superar la deuda manual pendiente de Bs ' . number_format($deudaManualActual, 2) . '.');
         }
-        $lastCell = $this->columnLetter(max(1, $colCount)) . max(1, $rowCount);
 
-        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<dimension ref="A1:' . $lastCell . '"/>'
-            . '<sheetViews><sheetView workbookViewId="0"/></sheetViews>'
-            . '<sheetFormatPr defaultRowHeight="15"/>'
-            . '<sheetData>';
+        return DB::transaction(function () use ($cliente, $data, $monto) {
+            $clienteActual = Cliente::query()
+                ->whereKey($cliente->id)
+                ->lockForUpdate()
+                ->first();
 
-        foreach ($rows as $rIndex => $row) {
-            $r = $rIndex + 1;
-            $xml .= '<row r="' . $r . '">';
-            foreach ($row as $cIndex => $value) {
-                $c = $cIndex + 1;
-                $cellRef = $this->columnLetter($c) . $r;
-                $safe = htmlspecialchars((string) $value, ENT_XML1 | ENT_COMPAT, 'UTF-8');
-                $xml .= '<c r="' . $cellRef . '" t="inlineStr"><is><t>' . $safe . '</t></is></c>';
+            if (! $clienteActual) {
+                throw new \RuntimeException('Cliente no disponible.');
             }
-            $xml .= '</row>';
-        }
-        $xml .= '</sheetData></worksheet>';
 
-        return $xml;
+            $deudaVigente = round((float) ($clienteActual->deuda_manual ?? 0), 2);
+            if ($deudaVigente <= 0) {
+                throw new \RuntimeException('El cliente ya no tiene deuda manual pendiente.');
+            }
+
+            if ($monto > $deudaVigente) {
+                throw new \RuntimeException('El cobro manual no puede superar la deuda manual pendiente de Bs ' . number_format($deudaVigente, 2) . '.');
+            }
+
+            CobranzaManualCliente::create([
+                'cliente_id' => (int) $clienteActual->id,
+                'fecha' => $data['fecha'],
+                'monto' => $monto,
+                'metodo' => trim((string) ($data['metodo'] ?? '')) ?: null,
+                'cuenta_cobro_id' => (int) ($data['cuenta_cobro_id'] ?? 0) > 0 ? (int) $data['cuenta_cobro_id'] : null,
+                'observacion' => trim((string) ($data['observacion'] ?? '')) ?: null,
+                'created_by' => auth()->id(),
+            ]);
+
+            $clienteActual->update([
+                'deuda_manual' => round($deudaVigente - $monto, 2),
+            ]);
+
+            return $this->cobranzaService->registrarIngresoCaja(
+                $monto,
+                'Cobranza deuda manual cliente ' . ($clienteActual->nombre ?: ('#' . $clienteActual->id))
+            );
+        });
     }
 
-    private function columnLetter(int $index): string
-    {
-        $letter = '';
-        while ($index > 0) {
-            $mod = ($index - 1) % 26;
-            $letter = chr(65 + $mod) . $letter;
-            $index = intdiv($index - 1, 26);
-        }
-        return $letter;
-    }
-
-    private function buildZipWithoutExtension(array $files): string
-    {
-        $offset = 0;
-        $localParts = '';
-        $centralParts = '';
-
-        [$dosTime, $dosDate] = $this->dosDateTime();
-        foreach ($files as $name => $content) {
-            $name = str_replace('\\', '/', (string) $name);
-            $content = (string) $content;
-            $crc = crc32($content);
-            $size = strlen($content);
-
-            $localHeader = pack('VvvvvvVVVvv', 0x04034b50, 20, 0, 0, $dosTime, $dosDate, $crc, $size, $size, strlen($name), 0);
-            $localParts .= $localHeader . $name . $content;
-
-            $centralHeader = pack('VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 20, 0, 0, $dosTime, $dosDate, $crc, $size, $size, strlen($name), 0, 0, 0, 0, 0, $offset);
-            $centralParts .= $centralHeader . $name;
-            $offset += strlen($localHeader) + strlen($name) + $size;
-        }
-
-        $centralSize = strlen($centralParts);
-        $end = pack('VvvvvVVv', 0x06054b50, 0, 0, count($files), count($files), $centralSize, $offset, 0);
-
-        return $localParts . $centralParts . $end;
-    }
-
-    private function dosDateTime(): array
-    {
-        $dt = now();
-        $year = max(1980, (int) $dt->format('Y'));
-        $month = (int) $dt->format('n');
-        $day = (int) $dt->format('j');
-        $hour = (int) $dt->format('G');
-        $minute = (int) $dt->format('i');
-        $second = (int) $dt->format('s');
-
-        $dosTime = ($hour << 11) | ($minute << 5) | intdiv($second, 2);
-        $dosDate = (($year - 1980) << 9) | ($month << 5) | $day;
-
-        return [$dosTime, $dosDate];
-    }
 }

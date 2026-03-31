@@ -7,16 +7,23 @@
             <h1 style="margin:0;">Cobranzas</h1>
             <div class="page-subtitle">Seguimiento de ventas a credito, historial de pagos y saldos pendientes por cliente.</div>
         </div>
-        <div class="actions">
-            <button type="button" class="btn" id="btn-open-cuenta-cobro">+ Cuenta</button>
-            <a class="btn" target="_blank" href="{{ route('ventas.cobranzas.reporte.pagos-deuda', array_filter(['q' => $q ?: null, 'estado' => $estado ?: null, 'tipo' => $tipo ?: null, 'situacion' => $situacion ?: null, 'fecha_venta_desde' => $fechaVentaDesde ?: null, 'fecha_venta_hasta' => $fechaVentaHasta ?: null, 'fecha_pago_desde' => $fechaPagoDesde ?: null, 'fecha_pago_hasta' => $fechaPagoHasta ?: null, 'vendedor_id' => $vendedorId ?: null, 'ruta_id' => $rutaId ?: null])) }}">Reporte pagos deuda</a>
-            <button type="button" class="btn" id="btn-open-reporte-cartera">Reporte deuda</button>
-            <button type="button" class="btn" id="btn-open-export-xlsx">Exportar Excel</button>
-            <button type="button" class="btn" id="btn-open-export-pdf">Exportar PDF</button>
+        <div class="page-actions-toolbar">
+            <div class="page-actions-main">
+                <button type="button" class="btn" id="btn-open-cuenta-cobro">+ Cuenta</button>
+                <button type="button" class="btn" id="btn-open-reporte-cartera">Reporte deuda</button>
+            </div>
+            <details class="page-actions-more">
+                <summary class="btn">Mas acciones</summary>
+                <div class="page-actions-panel">
+                    <a class="btn" target="_blank" href="{{ route('ventas.cobranzas.reporte.pagos-deuda', array_filter(['q' => $q ?: null, 'estado' => $estado ?: null, 'tipo' => $tipo ?: null, 'situacion' => $situacion ?: null, 'fecha_venta_desde' => $fechaVentaDesde ?: null, 'fecha_venta_hasta' => $fechaVentaHasta ?: null, 'fecha_pago_desde' => $fechaPagoDesde ?: null, 'fecha_pago_hasta' => $fechaPagoHasta ?: null, 'vendedor_id' => $vendedorId ?: null, 'ruta_id' => $rutaId ?: null])) }}">Reporte pagos deuda</a>
+                    <button type="button" class="btn" id="btn-open-export-xlsx">Exportar Excel</button>
+                    <button type="button" class="btn" id="btn-open-export-pdf">Exportar PDF</button>
+                </div>
+            </details>
         </div>
     </div>
 
-    <div class="grid grid-4" style="margin-bottom:14px;">
+    <div class="grid grid-6 cobranza-summary-grid" style="margin-bottom:14px;">
         <div class="card summary-card">
             <span class="help">Clientes filtrados</span>
             <strong>{{ number_format((int) ($resumen['clientes'] ?? 0)) }}</strong>
@@ -30,10 +37,32 @@
             <strong>Bs {{ number_format((float) ($resumen['monto_total'] ?? 0), 2) }}</strong>
         </div>
         <div class="card summary-card">
+            <span class="help">Ventas pendientes</span>
+            <strong>{{ number_format((int) ($resumen['ventas_pendientes'] ?? 0)) }}</strong>
+            <div class="help">Todavia con saldo</div>
+        </div>
+        <div class="card summary-card">
+            <span class="help">Ventas pagadas</span>
+            <strong>{{ number_format((int) ($resumen['ventas_pagadas'] ?? 0)) }}</strong>
+            <div class="help">Saldo en cero</div>
+        </div>
+        <div class="card summary-card">
             <span class="help">Total que deben</span>
-            <strong>Bs {{ number_format((float) ($resumen['saldo_total'] ?? 0), 2) }}</strong>
+            <strong>Bs {{ number_format((float) ($resumen['pendiente_total'] ?? 0), 2) }}</strong>
+            <div class="help">Ventas: Bs {{ number_format((float) ($resumen['saldo_total'] ?? 0), 2) }}</div>
+        </div>
+        <div class="card summary-card">
+            <span class="help">Deuda manual</span>
+            <strong>Bs {{ number_format((float) ($resumen['deuda_manual_total'] ?? 0), 2) }}</strong>
             <div class="help">Cobrado: Bs {{ number_format((float) ($resumen['cobrado_total'] ?? 0), 2) }}</div>
         </div>
+    </div>
+
+    <div class="quick-filters">
+        <a class="btn" href="{{ route('ventas.cobranzas.index', ['situacion' => 'por_cobrar']) }}">Por cobrar</a>
+        <a class="btn" href="{{ route('ventas.cobranzas.index', ['situacion' => 'pagadas']) }}">Pagadas</a>
+        <a class="btn" href="{{ route('ventas.cobranzas.index', ['fecha_pago_desde' => now()->toDateString(), 'fecha_pago_hasta' => now()->toDateString()]) }}">Cobros de hoy</a>
+        <a class="btn" href="{{ route('ventas.cobranzas.index', ['fecha_venta_desde' => now()->startOfMonth()->toDateString(), 'fecha_venta_hasta' => now()->toDateString(), 'situacion' => 'por_cobrar']) }}">Pendientes del mes</a>
     </div>
 
     <form method="GET" class="searchbar cobranza-searchbar" id="cobranza-search-form" style="margin-bottom:12px;" autocomplete="off">
@@ -85,8 +114,20 @@
         <a class="btn" href="{{ route('ventas.cobranzas.index') }}">Limpiar</a>
     </form>
 
-    <div class="help" style="margin:0 0 12px;">
-        Cobranzas trabaja solo con ventas a credito. Las fechas de venta filtran las ventas visibles y las fechas de pago filtran el historial de cobros. Si no buscas cliente, el rango muestra todos los clientes del periodo.
+    <div class="card cobranza-guide" style="margin:0 0 12px;">
+        <div class="cobranza-guide-grid">
+            <div>
+                <strong>Guia rapida</strong>
+                <div class="help" style="margin-top:6px;">
+                    Trabaja primero por cliente. Filtra, registra un cobro unico y abre el detalle por venta solo cuando necesites revisar pagos o aplicar un cobro puntual.
+                </div>
+            </div>
+            <div class="cobranza-guide-steps">
+                <div><span>1</span><strong>Filtra</strong><small>Cliente, fechas, vendedor o ruta.</small></div>
+                <div><span>2</span><strong>Cobra</strong><small>Usa el cobro unico como opcion principal.</small></div>
+                <div><span>3</span><strong>Revisa</strong><small>Abre historial o ventas solo si hace falta.</small></div>
+            </div>
+        </div>
     </div>
 
     @if(! $mostrarDetalleClientes)
@@ -102,8 +143,8 @@
                         <div>
                             <div class="cobranza-headline">
                                 <strong>{{ $clienteCobranza['cliente_nombre'] }}</strong>
-                                <span class="badge {{ $clienteCobranza['total_debe'] > 0 ? 'badge-warn' : 'badge-ok' }}">
-                                    {{ $clienteCobranza['total_debe'] > 0 ? 'Con saldo pendiente' : 'Solvente' }}
+                                <span class="badge {{ $clienteCobranza['pendiente_total'] > 0 ? 'badge-warn' : 'badge-ok' }}">
+                                    {{ $clienteCobranza['pendiente_total'] > 0 ? 'Con saldo pendiente' : 'Solvente' }}
                                 </span>
                             </div>
                             <div class="help">
@@ -118,74 +159,91 @@
                             <div><span>Ventas credito</span><strong>{{ number_format((int) $clienteCobranza['ventas_count']) }}</strong></div>
                             <div><span>Total credito</span><strong>Bs {{ number_format((float) $clienteCobranza['total_credito'], 2) }}</strong></div>
                             <div><span>Cobrado</span><strong>Bs {{ number_format((float) $clienteCobranza['total_cobrado'], 2) }}</strong></div>
-                            <div><span>Total debe</span><strong>Bs {{ number_format((float) $clienteCobranza['total_debe'], 2) }}</strong></div>
+                            <div><span>Debe ventas</span><strong>Bs {{ number_format((float) $clienteCobranza['total_debe'], 2) }}</strong></div>
+                            <div><span>Deuda manual</span><strong>Bs {{ number_format((float) ($clienteCobranza['deuda_manual'] ?? 0), 2) }}</strong></div>
+                            <div><span>Pendiente total</span><strong>Bs {{ number_format((float) ($clienteCobranza['pendiente_total'] ?? 0), 2) }}</strong></div>
                         </div>
                     </div>
 
-                    <div class="cobranza-panel" style="margin-top:12px;">
-                        <div class="panel-title">Cobro unico por cliente</div>
-                        <div class="help">Marca la venta o ventas a las que quieres aplicar el pago. El monto se distribuye automaticamente entre las seleccionadas, comenzando por la mas antigua.</div>
+                    <div class="cobranza-panel cobranza-panel-primary" style="margin-top:12px;">
+                        <div class="row-between" style="gap:10px;">
+                            <div>
+                                <div class="panel-title">Cobro unico por cliente</div>
+                                <div class="help">Esta es la opcion principal. Marca las ventas que entran en el cobro y el sistema distribuye el monto entre las seleccionadas.</div>
+                            </div>
+                            <span class="badge {{ $clienteCobranza['total_debe'] > 0 ? 'badge-warn' : 'badge-ok' }}">
+                                {{ number_format((int) $clienteCobranza['ventas_count']) }} {{ \Illuminate\Support\Str::plural('venta', (int) $clienteCobranza['ventas_count']) }}
+                            </span>
+                        </div>
                         @if((float) $clienteCobranza['total_debe'] <= 0)
                             <div class="flash flash-success" style="margin:0;">Este cliente no tiene saldo pendiente en las ventas mostradas.</div>
                         @else
                             <form method="POST" action="{{ route('ventas.cobranzas.store-cliente', $clienteCobranza['cliente_id']) }}" class="stack-12">
                                 @csrf
-                                <div class="field">
-                                    <span>Ventas a cobrar *</span>
-                                    <div class="table-wrap" style="margin-top:8px;">
-                                        <table>
-                                            <thead>
-                                                <tr>
-                                                    <th style="width:44px;"></th>
-                                                    <th>Venta</th>
-                                                    <th>Fecha</th>
-                                                    <th>Total</th>
-                                                    <th>Cobrado</th>
-                                                    <th>Saldo</th>
-                                                    <th>Monto a cobrar</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                @foreach($clienteCobranza['ventas'] as $venta)
-                                                    @php
-                                                        $saldoVentaSeleccion = (float) ($venta->saldo ?? 0);
-                                                    @endphp
+                                <details class="cobranza-fold" open>
+                                    <summary>
+                                        <div>
+                                            <strong>Seleccionar ventas a cobrar</strong>
+                                            <small>Abre este bloque para elegir y repartir el cobro.</small>
+                                        </div>
+                                        <span>Bs {{ number_format((float) $clienteCobranza['total_debe'], 2) }}</span>
+                                    </summary>
+                                    <div class="field">
+                                        <div class="table-wrap" style="margin-top:8px;">
+                                            <table>
+                                                <thead>
                                                     <tr>
-                                                        <td>
-                                                            <input
-                                                                type="checkbox"
-                                                                name="venta_ids[]"
-                                                                value="{{ $venta->id }}"
-                                                                data-role="venta-select"
-                                                                data-saldo="{{ number_format($saldoVentaSeleccion, 2, '.', '') }}"
-                                                                @checked($saldoVentaSeleccion > 0)
-                                                            >
-                                                        </td>
-                                                        <td>{{ $venta->numero }}</td>
-                                                        <td>{{ optional($venta->fecha)->format('d/m/Y') }}</td>
-                                                        <td>Bs {{ number_format((float) $venta->total, 2) }}</td>
-                                                        <td>Bs {{ number_format((float) $venta->monto_pagado, 2) }}</td>
-                                                        <td>Bs {{ number_format($saldoVentaSeleccion, 2) }}</td>
-                                                        <td>
-                                                            <input
-                                                                type="number"
-                                                                name="montos[{{ $venta->id }}]"
-                                                                min="0"
-                                                                step="0.01"
-                                                                value="{{ number_format($saldoVentaSeleccion, 2, '.', '') }}"
-                                                                max="{{ number_format($saldoVentaSeleccion, 2, '.', '') }}"
-                                                                data-role="venta-monto"
-                                                                data-saldo="{{ number_format($saldoVentaSeleccion, 2, '.', '') }}"
-                                                                style="min-width:120px;"
-                                                            >
-                                                        </td>
+                                                        <th style="width:44px;"></th>
+                                                        <th>Venta</th>
+                                                        <th>Fecha</th>
+                                                        <th>Total</th>
+                                                        <th>Cobrado</th>
+                                                        <th>Saldo</th>
+                                                        <th>Monto a cobrar</th>
                                                     </tr>
-                                                @endforeach
-                                            </tbody>
-                                        </table>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach($clienteCobranza['ventas'] as $venta)
+                                                        @php
+                                                            $saldoVentaSeleccion = (float) ($venta->saldo ?? 0);
+                                                        @endphp
+                                                        <tr>
+                                                            <td>
+                                                                <input
+                                                                    type="checkbox"
+                                                                    name="venta_ids[]"
+                                                                    value="{{ $venta->id }}"
+                                                                    data-role="venta-select"
+                                                                    data-saldo="{{ number_format($saldoVentaSeleccion, 2, '.', '') }}"
+                                                                    @checked($saldoVentaSeleccion > 0)
+                                                                >
+                                                            </td>
+                                                            <td>{{ $venta->numero }}</td>
+                                                            <td>{{ optional($venta->fecha)->format('d/m/Y') }}</td>
+                                                            <td>Bs {{ number_format((float) $venta->total, 2) }}</td>
+                                                            <td>Bs {{ number_format((float) $venta->monto_pagado, 2) }}</td>
+                                                            <td>Bs {{ number_format($saldoVentaSeleccion, 2) }}</td>
+                                                            <td>
+                                                                <input
+                                                                    type="number"
+                                                                    name="montos[{{ $venta->id }}]"
+                                                                    min="0"
+                                                                    step="0.01"
+                                                                    value="{{ number_format($saldoVentaSeleccion, 2, '.', '') }}"
+                                                                    max="{{ number_format($saldoVentaSeleccion, 2, '.', '') }}"
+                                                                    data-role="venta-monto"
+                                                                    data-saldo="{{ number_format($saldoVentaSeleccion, 2, '.', '') }}"
+                                                                    style="min-width:120px;"
+                                                                >
+                                                            </td>
+                                                        </tr>
+                                                    @endforeach
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        <div class="help" data-role="cliente-saldo-seleccionado">Saldo seleccionado: Bs {{ number_format((float) $clienteCobranza['total_debe'], 2) }}</div>
                                     </div>
-                                    <div class="help" data-role="cliente-saldo-seleccionado">Saldo seleccionado: Bs {{ number_format((float) $clienteCobranza['total_debe'], 2) }}</div>
-                                </div>
+                                </details>
                                 <div class="grid grid-2">
                                     <label class="field">
                                         <span>Fecha *</span>
@@ -241,43 +299,118 @@
                         @endif
                     </div>
 
-                    <div class="grid grid-2 cobranza-body">
-                        <div class="cobranza-panel">
-                            <div class="panel-title">Historial de pagos del cliente</div>
-                            <div class="table-wrap">
-                                <table>
-                                    <thead>
-                                        <tr>
-                                            <th>Fecha</th>
-                                            <th>Venta</th>
-                                            <th>Monto</th>
-                                            <th>Metodo</th>
-                                            <th>Cuenta</th>
-                                            <th>Observacion</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @forelse($clienteCobranza['historial_pagos'] as $pago)
-                                            <tr>
-                                                <td>{{ $pago['fecha_label'] }}</td>
-                                                <td>{{ $pago['venta_numero'] ?: '-' }}</td>
-                                                <td>Bs {{ number_format((float) $pago['monto'], 2) }}</td>
-                                                <td>{{ $pago['metodo'] ?: '-' }}</td>
-                                                <td>{{ $pago['cuenta'] ?: '-' }}</td>
-                                                <td>{{ $pago['observacion'] ?: '-' }}</td>
-                                            </tr>
-                                        @empty
-                                            <tr>
-                                                <td colspan="6">Sin pagos registrados para este cliente.</td>
-                                            </tr>
-                                        @endforelse
-                                    </tbody>
-                                </table>
+                    @php
+                        $deudaManualCliente = (float) ($clienteCobranza['deuda_manual'] ?? 0);
+                    @endphp
+                    @if($deudaManualCliente > 0)
+                        <div class="cobranza-panel cobranza-panel-soft" style="margin-top:12px;">
+                            <div class="row-between" style="gap:10px;">
+                                <div>
+                                    <div class="panel-title">Cobrar deuda manual</div>
+                                    <div class="help">Usa este bloque para registrar pagos que no vienen de una venta a credito.</div>
+                                </div>
+                                <span class="badge badge-danger">Bs {{ number_format($deudaManualCliente, 2) }}</span>
                             </div>
+                            <form method="POST" action="{{ route('ventas.cobranzas.store-manual', $clienteCobranza['cliente_id']) }}" class="stack-12">
+                                @csrf
+                                <div class="grid grid-2">
+                                    <label class="field">
+                                        <span>Fecha *</span>
+                                        <input type="date" name="fecha" value="{{ now()->toDateString() }}" required>
+                                    </label>
+                                    <label class="field">
+                                        <span>Monto manual *</span>
+                                        <input type="number" name="monto_manual" min="0.01" step="0.01" value="{{ number_format($deudaManualCliente, 2, '.', '') }}" max="{{ number_format($deudaManualCliente, 2, '.', '') }}" required>
+                                    </label>
+                                </div>
+                                <div class="grid grid-2">
+                                    <label class="field">
+                                        <span>Metodo</span>
+                                        <select name="metodo_manual" data-role="metodo-cobro">
+                                            <option value="">Seleccione</option>
+                                            <option value="EFECTIVO">EFECTIVO</option>
+                                            <option value="TRANSFERENCIA">TRANSFERENCIA</option>
+                                            <option value="QR">QR</option>
+                                            <option value="DEPOSITO">DEPOSITO</option>
+                                        </select>
+                                    </label>
+                                    <label class="field" data-role="cuenta-cobro-wrap" style="display:none;">
+                                        <span>Cuenta destino *</span>
+                                        <div class="actions" style="align-items:center;">
+                                            <select name="cuenta_cobro_id_manual" data-role="cuenta-cobro-select">
+                                                <option value="">Seleccione cuenta</option>
+                                                @foreach($cuentasCobro as $cuentaCobro)
+                                                    <option value="{{ $cuentaCobro->id }}">{{ $cuentaCobro->nombre }}{{ $cuentaCobro->detalle ? ' | ' . $cuentaCobro->detalle : '' }}</option>
+                                                @endforeach
+                                            </select>
+                                            <button type="button" class="btn btn-open-cuenta-inline">+ Cuenta</button>
+                                        </div>
+                                    </label>
+                                </div>
+                                <label class="field">
+                                    <span>Observacion</span>
+                                    <input type="text" name="observacion_manual" placeholder="Ej. abono a deuda manual acumulada">
+                                </label>
+                                <div class="actions">
+                                    <button class="btn btn-primary" type="submit">Registrar cobro manual</button>
+                                </div>
+                            </form>
                         </div>
+                    @endif
 
-                        <div class="cobranza-panel">
-                            <div class="panel-title">Ventas a credito del cliente</div>
+                    <div class="stack-12 cobranza-body">
+                        <details class="cobranza-fold">
+                            <summary>
+                                <div>
+                                    <strong>Historial de pagos</strong>
+                                    <small>{{ count($clienteCobranza['historial_pagos']) }} registros</small>
+                                </div>
+                                <span>Ver historial</span>
+                            </summary>
+                            <div class="cobranza-panel cobranza-panel-soft">
+                                <div class="table-wrap">
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th>Fecha</th>
+                                                <th>Tipo</th>
+                                                <th>Venta</th>
+                                                <th>Monto</th>
+                                                <th>Metodo</th>
+                                                <th>Cuenta</th>
+                                                <th>Observacion</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @forelse($clienteCobranza['historial_pagos'] as $pago)
+                                                <tr>
+                                                    <td>{{ $pago['fecha_label'] }}</td>
+                                                    <td>{{ $pago['tipo'] ?? 'Venta' }}</td>
+                                                    <td>{{ $pago['venta_numero'] ?: '-' }}</td>
+                                                    <td>Bs {{ number_format((float) $pago['monto'], 2) }}</td>
+                                                    <td>{{ $pago['metodo'] ?: '-' }}</td>
+                                                    <td>{{ $pago['cuenta'] ?: '-' }}</td>
+                                                    <td>{{ $pago['observacion'] ?: '-' }}</td>
+                                                </tr>
+                                            @empty
+                                                <tr>
+                                                    <td colspan="7">Sin pagos registrados para este cliente.</td>
+                                                </tr>
+                                            @endforelse
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </details>
+
+                        <details class="cobranza-fold">
+                            <summary>
+                                <div>
+                                    <strong>Ventas a credito del cliente</strong>
+                                    <small>{{ count($clienteCobranza['ventas']) }} ventas visibles</small>
+                                </div>
+                                <span>Ver detalle</span>
+                            </summary>
                             <div class="stack-12">
                                 @foreach($clienteCobranza['ventas'] as $venta)
                                     @php
@@ -291,122 +424,126 @@
                                             : ucfirst((string) $venta->estado);
                                     @endphp
 
-                                    <div class="cobranza-sale-block">
-                                        <div class="row-between" style="gap:12px;">
-                                            <div>
-                                                <div class="cobranza-headline">
-                                                    <strong>{{ $venta->numero }}</strong>
-                                                    <span class="badge {{ $estadoBadge }}">{{ $estadoTexto }}</span>
-                                                </div>
-                                                <div class="help">
-                                                    Fecha: {{ optional($venta->fecha)->format('d/m/Y') }}
-                                                    | Vendedor: {{ $venta->vendedor?->display_name ?? $venta->vendedor?->name ?? '-' }}
-                                                </div>
-                                            </div>
-                                            <div class="cobranza-totals cobranza-totals-inline">
-                                                <div><span>Total</span><strong>Bs {{ number_format((float) $venta->total, 2) }}</strong></div>
-                                                <div><span>Cobrado</span><strong>Bs {{ number_format($cobrado, 2) }}</strong></div>
-                                                <div><span>Saldo</span><strong>Bs {{ number_format($saldo, 2) }}</strong></div>
-                                            </div>
-                                        </div>
-
-                                        <div class="table-wrap" style="margin-top:10px;">
-                                            <table>
-                                                <thead>
-                                                    <tr>
-                                                        <th>Fecha</th>
-                                                        <th>Monto</th>
-                                                        <th>Metodo</th>
-                                                        <th>Cuenta</th>
-                                                        <th>Observacion</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    @forelse($venta->cobranzas as $cobranza)
-                                                        <tr>
-                                                            <td>{{ optional($cobranza->fecha)->format('d/m/Y') }}</td>
-                                                            <td>Bs {{ number_format((float) $cobranza->monto, 2) }}</td>
-                                                            <td>{{ $cobranza->metodo ?: '-' }}</td>
-                                                            <td>{{ $cobranza->cuentaCobro?->nombre ?? '-' }}</td>
-                                                            <td>{{ $cobranza->observacion ?: '-' }}</td>
-                                                        </tr>
-                                                    @empty
-                                                        <tr>
-                                                            <td colspan="5">Sin cobranzas registradas.</td>
-                                                        </tr>
-                                                    @endforelse
-                                                </tbody>
-                                            </table>
-                                        </div>
-
-                                        <div class="cobranza-panel" style="margin-top:10px;">
-                                            <div class="panel-title">Registrar cobranza</div>
-                                            @if($venta->estado !== 'confirmada')
-                                                <div class="flash flash-warning" style="margin:0;">La venta debe estar confirmada para registrar un cobro.</div>
-                                            @elseif($saldo <= 0)
-                                                <div class="flash flash-success" style="margin:0;">Esta venta ya esta totalmente cobrada.</div>
-                                            @else
-                                                <form method="POST" action="{{ route('ventas.cobranzas.store', $venta) }}" class="stack-12">
-                                                    @csrf
-                                                    <div class="grid grid-2">
-                                                        <label class="field">
-                                                            <span>Fecha *</span>
-                                                            <input type="date" name="fecha" value="{{ now()->toDateString() }}" required>
-                                                        </label>
-                                                        <label class="field">
-                                                            <span>Monto pagado por cliente *</span>
-                                                            <input type="number" name="monto" min="0.01" step="0.01" value="{{ number_format($saldo, 2, '.', '') }}" required>
-                                                        </label>
+                                    <details class="cobranza-sale-details">
+                                        <summary>
+                                            <div class="cobranza-sale-summary">
+                                                <div>
+                                                    <div class="cobranza-headline">
+                                                        <strong>{{ $venta->numero }}</strong>
+                                                        <span class="badge {{ $estadoBadge }}">{{ $estadoTexto }}</span>
                                                     </div>
-                                                    <div class="grid grid-2">
-                                                        <label class="field">
-                                                            <span>Metodo</span>
-                                                            <select name="metodo" data-role="metodo-cobro">
-                                                                <option value="">Seleccione</option>
-                                                                <option value="EFECTIVO">EFECTIVO</option>
-                                                                <option value="TRANSFERENCIA">TRANSFERENCIA</option>
-                                                                <option value="QR">QR</option>
-                                                                <option value="DEPOSITO">DEPOSITO</option>
-                                                            </select>
-                                                        </label>
-                                                        <label class="field" data-role="cuenta-cobro-wrap" style="display:none;">
-                                                            <span>Cuenta destino *</span>
-                                                            <div class="actions" style="align-items:center;">
-                                                                <select name="cuenta_cobro_id" data-role="cuenta-cobro-select">
-                                                                    <option value="">Seleccione cuenta</option>
-                                                                    @foreach($cuentasCobro as $cuentaCobro)
-                                                                        <option value="{{ $cuentaCobro->id }}">{{ $cuentaCobro->nombre }}{{ $cuentaCobro->detalle ? ' | ' . $cuentaCobro->detalle : '' }}</option>
-                                                                    @endforeach
+                                                    <div class="help">
+                                                        Fecha: {{ optional($venta->fecha)->format('d/m/Y') }}
+                                                        | Vendedor: {{ $venta->vendedor?->display_name ?? $venta->vendedor?->name ?? '-' }}
+                                                    </div>
+                                                </div>
+                                                <div class="cobranza-totals cobranza-totals-inline">
+                                                    <div><span>Total</span><strong>Bs {{ number_format((float) $venta->total, 2) }}</strong></div>
+                                                    <div><span>Cobrado</span><strong>Bs {{ number_format($cobrado, 2) }}</strong></div>
+                                                    <div><span>Saldo</span><strong>Bs {{ number_format($saldo, 2) }}</strong></div>
+                                                </div>
+                                            </div>
+                                        </summary>
+                                        <div class="cobranza-sale-block">
+                                            <div class="table-wrap">
+                                                <table>
+                                                    <thead>
+                                                        <tr>
+                                                            <th>Fecha</th>
+                                                            <th>Monto</th>
+                                                            <th>Metodo</th>
+                                                            <th>Cuenta</th>
+                                                            <th>Observacion</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        @forelse($venta->cobranzas as $cobranza)
+                                                            <tr>
+                                                                <td>{{ optional($cobranza->fecha)->format('d/m/Y') }}</td>
+                                                                <td>Bs {{ number_format((float) $cobranza->monto, 2) }}</td>
+                                                                <td>{{ $cobranza->metodo ?: '-' }}</td>
+                                                                <td>{{ $cobranza->cuentaCobro?->nombre ?? '-' }}</td>
+                                                                <td>{{ $cobranza->observacion ?: '-' }}</td>
+                                                            </tr>
+                                                        @empty
+                                                            <tr>
+                                                                <td colspan="5">Sin cobranzas registradas.</td>
+                                                            </tr>
+                                                        @endforelse
+                                                    </tbody>
+                                                </table>
+                                            </div>
+
+                                            <div class="cobranza-panel cobranza-panel-soft" style="margin-top:10px;">
+                                                <div class="panel-title">Cobro puntual de esta venta</div>
+                                                <div class="help">Usa este bloque solo cuando no quieras cobrar varias ventas del cliente al mismo tiempo.</div>
+                                                @if($venta->estado !== 'confirmada')
+                                                    <div class="flash flash-warning" style="margin:0;">La venta debe estar confirmada para registrar un cobro.</div>
+                                                @elseif($saldo <= 0)
+                                                    <div class="flash flash-success" style="margin:0;">Esta venta ya esta totalmente cobrada.</div>
+                                                @else
+                                                    <form method="POST" action="{{ route('ventas.cobranzas.store', $venta) }}" class="stack-12">
+                                                        @csrf
+                                                        <div class="grid grid-2">
+                                                            <label class="field">
+                                                                <span>Fecha *</span>
+                                                                <input type="date" name="fecha" value="{{ now()->toDateString() }}" required>
+                                                            </label>
+                                                            <label class="field">
+                                                                <span>Monto pagado por cliente *</span>
+                                                                <input type="number" name="monto" min="0.01" step="0.01" value="{{ number_format($saldo, 2, '.', '') }}" required>
+                                                            </label>
+                                                        </div>
+                                                        <div class="grid grid-2">
+                                                            <label class="field">
+                                                                <span>Metodo</span>
+                                                                <select name="metodo" data-role="metodo-cobro">
+                                                                    <option value="">Seleccione</option>
+                                                                    <option value="EFECTIVO">EFECTIVO</option>
+                                                                    <option value="TRANSFERENCIA">TRANSFERENCIA</option>
+                                                                    <option value="QR">QR</option>
+                                                                    <option value="DEPOSITO">DEPOSITO</option>
                                                                 </select>
-                                                                <button type="button" class="btn btn-open-cuenta-inline">+ Cuenta</button>
-                                                            </div>
-                                                            <div class="help">Catalogo cerrado de cuentas habilitadas para QR, transferencia o deposito.</div>
-                                                        </label>
-                                                    </div>
-                                                    <div class="grid grid-2">
+                                                            </label>
+                                                            <label class="field" data-role="cuenta-cobro-wrap" style="display:none;">
+                                                                <span>Cuenta destino *</span>
+                                                                <div class="actions" style="align-items:center;">
+                                                                    <select name="cuenta_cobro_id" data-role="cuenta-cobro-select">
+                                                                        <option value="">Seleccione cuenta</option>
+                                                                        @foreach($cuentasCobro as $cuentaCobro)
+                                                                            <option value="{{ $cuentaCobro->id }}">{{ $cuentaCobro->nombre }}{{ $cuentaCobro->detalle ? ' | ' . $cuentaCobro->detalle : '' }}</option>
+                                                                        @endforeach
+                                                                    </select>
+                                                                    <button type="button" class="btn btn-open-cuenta-inline">+ Cuenta</button>
+                                                                </div>
+                                                                <div class="help">Usa cuenta destino solo para QR, transferencia o deposito.</div>
+                                                            </label>
+                                                        </div>
+                                                        <div class="grid grid-2">
+                                                            <label class="field">
+                                                                <span>Accion rapida</span>
+                                                                <div class="actions">
+                                                                    <button type="button" class="btn btn-fill-saldo" data-saldo="{{ number_format($saldo, 2, '.', '') }}">Cobro total</button>
+                                                                    <button type="button" class="btn btn-fill-half" data-saldo="{{ number_format($saldo, 2, '.', '') }}">50%</button>
+                                                                </div>
+                                                            </label>
+                                                        </div>
                                                         <label class="field">
-                                                            <span>Accion rapida</span>
-                                                            <div class="actions">
-                                                                <button type="button" class="btn btn-fill-saldo" data-saldo="{{ number_format($saldo, 2, '.', '') }}">Cobro total</button>
-                                                                <button type="button" class="btn btn-fill-half" data-saldo="{{ number_format($saldo, 2, '.', '') }}">50%</button>
-                                                            </div>
+                                                            <span>Observacion</span>
+                                                            <input type="text" name="observacion" placeholder="Ej. pago parcial, cliente cancelo saldo">
                                                         </label>
-                                                    </div>
-                                                    <label class="field">
-                                                        <span>Observacion</span>
-                                                        <input type="text" name="observacion" placeholder="Ej. pago parcial, cliente cancelo saldo">
-                                                    </label>
-                                                    <div class="actions">
-                                                        <button class="btn btn-primary" type="submit">Registrar cobro</button>
-                                                        <a class="btn" href="{{ route('ventas.ventas.show', $venta) }}">Ver venta</a>
-                                                    </div>
-                                                </form>
-                                            @endif
+                                                        <div class="actions">
+                                                            <button class="btn btn-primary" type="submit">Registrar cobranza puntual</button>
+                                                            <a class="btn" href="{{ route('ventas.ventas.show', $venta) }}">Ver venta</a>
+                                                        </div>
+                                                    </form>
+                                                @endif
+                                            </div>
                                         </div>
-                                    </div>
+                                    </details>
                                 @endforeach
                             </div>
-                        </div>
+                        </details>
                     </div>
                 </div>
             @empty
@@ -620,6 +757,94 @@
 <style>
     .summary-card { padding: 14px; }
     .summary-card strong { display:block; margin-top:6px; font-size: 24px; }
+    .page-actions-toolbar {
+        display:flex;
+        justify-content:space-between;
+        align-items:flex-start;
+        gap:16px;
+        flex-wrap:wrap;
+    }
+    .page-actions-main {
+        display:flex;
+        gap:10px;
+        flex-wrap:wrap;
+        align-items:center;
+    }
+    .page-actions-more {
+        position:relative;
+    }
+    .page-actions-more summary {
+        list-style:none;
+        cursor:pointer;
+    }
+    .page-actions-more summary::-webkit-details-marker {
+        display:none;
+    }
+    .page-actions-panel {
+        position:absolute;
+        right:0;
+        top:calc(100% + 8px);
+        min-width:240px;
+        padding:12px;
+        border:1px solid var(--line);
+        border-radius:14px;
+        background:linear-gradient(180deg, var(--card-1), var(--card-2));
+        box-shadow:var(--shadow);
+        display:grid;
+        gap:8px;
+        z-index:20;
+    }
+    .cobranza-summary-grid {
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    }
+    .cobranza-guide {
+        padding: 14px 16px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: linear-gradient(180deg, var(--card-1), var(--card-2));
+    }
+    .cobranza-guide-grid {
+        display:grid;
+        grid-template-columns: 1.4fr 1fr;
+        gap:14px;
+        align-items:start;
+    }
+    .cobranza-guide-steps {
+        display:grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap:10px;
+    }
+    .cobranza-guide-steps > div,
+    .cobranza-fold summary,
+    .cobranza-sale-summary {
+        border:1px solid var(--line);
+        border-radius:12px;
+        background: rgba(255,255,255,.03);
+    }
+    .cobranza-guide-steps > div {
+        padding:10px 12px;
+        display:grid;
+        gap:4px;
+    }
+    .cobranza-guide-steps span {
+        width:24px;
+        height:24px;
+        border-radius:999px;
+        display:inline-grid;
+        place-items:center;
+        font-weight:800;
+        background: rgba(255,255,255,.08);
+    }
+    .cobranza-guide-steps small {
+        color: var(--muted);
+        font-size: 12px;
+    }
+    .quick-filters {
+        display:flex;
+        gap:8px;
+        flex-wrap:wrap;
+        margin:0 0 12px;
+    }
     .cobranza-card { padding: 14px; }
     .cobranza-empty-state {
         padding: 18px;
@@ -655,11 +880,64 @@
         display:grid;
         gap:12px;
     }
+    .cobranza-panel-primary {
+        background: linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.015));
+    }
+    .cobranza-panel-soft {
+        background: rgba(255,255,255,.02);
+    }
+    .cobranza-fold {
+        border:1px solid var(--line);
+        border-radius:14px;
+        overflow:hidden;
+        background: rgba(255,255,255,.015);
+    }
+    .cobranza-fold summary {
+        list-style:none;
+        cursor:pointer;
+        padding:12px 14px;
+        display:flex;
+        align-items:center;
+        justify-content:space-between;
+        gap:12px;
+        border:none;
+        border-radius:0;
+    }
+    .cobranza-fold summary::-webkit-details-marker {
+        display:none;
+    }
+    .cobranza-fold summary small {
+        display:block;
+        color: var(--muted);
+        font-size:12px;
+        margin-top:3px;
+    }
+    .cobranza-fold > :not(summary) {
+        padding:12px;
+    }
     .cobranza-sale-block {
         border: 1px solid var(--line);
         border-radius: 14px;
         padding: 12px;
         background: rgba(255,255,255,.02);
+    }
+    .cobranza-sale-details {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: rgba(255,255,255,.015);
+        overflow: hidden;
+    }
+    .cobranza-sale-details summary {
+        list-style:none;
+        cursor:pointer;
+    }
+    .cobranza-sale-details summary::-webkit-details-marker {
+        display:none;
+    }
+    .cobranza-sale-summary {
+        padding:12px;
+        display:grid;
+        gap:12px;
     }
     .cobranza-searchbar {
         align-items: start;
@@ -715,6 +993,13 @@
     }
     .panel-title { font-weight: 800; }
     @media (max-width: 960px) {
+        .cobranza-summary-grid {
+            grid-template-columns: 1fr;
+        }
+        .cobranza-guide-grid,
+        .cobranza-guide-steps {
+            grid-template-columns: 1fr;
+        }
         .cobranza-totals {
             grid-template-columns: 1fr;
             min-width: 100%;

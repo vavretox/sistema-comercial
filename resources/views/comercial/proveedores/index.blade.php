@@ -1,18 +1,64 @@
 @extends('layouts.app')
 
 @section('content')
+<style>
+.page-actions-toolbar {
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-start;
+    gap:16px;
+    flex-wrap:wrap;
+}
+.page-actions-main {
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    align-items:center;
+}
+.page-actions-more {
+    position:relative;
+}
+.page-actions-more summary {
+    list-style:none;
+    cursor:pointer;
+}
+.page-actions-more summary::-webkit-details-marker {
+    display:none;
+}
+.page-actions-panel {
+    position:absolute;
+    right:0;
+    top:calc(100% + 8px);
+    min-width:240px;
+    padding:12px;
+    border:1px solid var(--line);
+    border-radius:14px;
+    background:linear-gradient(180deg, var(--card-1), var(--card-2));
+    box-shadow:var(--shadow);
+    display:grid;
+    gap:8px;
+    z-index:20;
+}
+</style>
 <div class="card">
     <div class="page-header">
         <div>
             <h1>Proveedores</h1>
-            <div class="page-subtitle">Directorio comercial de proveedores</div>
+            <div class="page-subtitle">Administra proveedores y su informacion comercial principal.</div>
         </div>
-        <div class="actions">
-            <button type="button" class="btn" id="btn-open-import">Importar Excel</button>
-            <button type="button" class="btn" id="btn-open-export-xlsx">Exportar Excel</button>
-            <button type="button" class="btn" id="btn-open-export-pdf">Exportar PDF</button>
-            <a href="{{ route('comercial.proveedores.plantilla') }}" class="btn">Descargar plantilla</a>
-            <a class="btn btn-primary" href="{{ route('comercial.proveedores.create') }}">+ Nuevo proveedor</a>
+        <div class="page-actions-toolbar">
+            <div class="page-actions-main">
+                <a class="btn btn-primary" href="{{ route('comercial.proveedores.create') }}">+ Nuevo proveedor</a>
+            </div>
+            <details class="page-actions-more">
+                <summary class="btn">Mas acciones</summary>
+                <div class="page-actions-panel">
+                    <button type="button" class="btn" id="btn-open-import">Importar Excel</button>
+                    <button type="button" class="btn" id="btn-open-export-xlsx">Exportar Excel</button>
+                    <button type="button" class="btn" id="btn-open-export-pdf">Exportar PDF</button>
+                    <a href="{{ route('comercial.proveedores.plantilla') }}" class="btn">Descargar plantilla</a>
+                </div>
+            </details>
         </div>
     </div>
 

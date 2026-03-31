@@ -34,20 +34,33 @@ class CompraController extends Controller
     public function index(Request $request): View
     {
         $q = trim((string) $request->query('q', ''));
+        $estado = trim((string) $request->query('estado', ''));
         $verAnuladas = $request->boolean('ver_anuladas', false);
-        $compras = Compra::with(['proveedor', 'almacen'])
+        $baseQuery = Compra::query()
             ->when(! $verAnuladas, fn ($query) => $query->where('estado', '!=', 'anulada'))
+            ->when(in_array($estado, ['borrador', 'confirmada', 'anulada'], true), fn ($query) => $query->where('estado', $estado))
             ->when($q !== '', function ($query) use ($q) {
                 $query->where(function ($sub) use ($q) {
                     $sub->where('numero', 'like', "%{$q}%")
                         ->orWhereHas('proveedor', fn ($q2) => $q2->where('nombre', 'like', "%{$q}%"));
                 });
-            })
+            });
+
+        $compras = (clone $baseQuery)
+            ->with(['proveedor', 'almacen'])
             ->orderByDesc('id')
             ->paginate(15)
             ->withQueryString();
 
-        return view('compras.compras.index', compact('compras', 'q', 'verAnuladas'));
+        $resumen = [
+            'total' => (int) (clone $baseQuery)->count(),
+            'borrador_cantidad' => (int) (clone $baseQuery)->where('estado', 'borrador')->count(),
+            'confirmada_cantidad' => (int) (clone $baseQuery)->where('estado', 'confirmada')->count(),
+            'anulada_cantidad' => (int) (clone $baseQuery)->where('estado', 'anulada')->count(),
+            'total_monto' => (float) (clone $baseQuery)->where('estado', '!=', 'anulada')->sum('total'),
+        ];
+
+        return view('compras.compras.index', compact('compras', 'q', 'estado', 'verAnuladas', 'resumen'));
     }
 
     public function create(): View
@@ -60,6 +73,8 @@ class CompraController extends Controller
                 ->with(['presentaciones' => fn ($q) => $q->where('activo', true)->orderByDesc('es_base')->orderBy('id')])
                 ->orderBy('nombre')
                 ->get(),
+            'categorias' => Categoria::where('activo', true)->orderBy('nombre')->get(),
+            'unidades' => UnidadMedida::orderBy('nombre')->get(),
             'diasAlertaVencimiento' => 30,
         ]);
     }
@@ -148,6 +163,8 @@ class CompraController extends Controller
                 ->with(['presentaciones' => fn ($q) => $q->where('activo', true)->orderByDesc('es_base')->orderBy('id')])
                 ->orderBy('nombre')
                 ->get(),
+            'categorias' => Categoria::where('activo', true)->orderBy('nombre')->get(),
+            'unidades' => UnidadMedida::orderBy('nombre')->get(),
             'diasAlertaVencimiento' => 30,
         ]);
     }
@@ -392,10 +409,10 @@ class CompraController extends Controller
             ['nombre' => 'Unidad']
         );
 
-        $sku = $this->generarSkuAutomatico($nombre);
+        $codigo = $this->generarCodigoAutomatico($nombre);
 
         $producto = Producto::create([
-            'sku' => $sku,
+            'codigo' => $codigo,
             'nombre' => $nombre,
             'categoria_id' => $categoria->id,
             'unidad_medida_id' => $unidad->id,
@@ -415,16 +432,16 @@ class CompraController extends Controller
         return (int) $producto->id;
     }
 
-    private function generarSkuAutomatico(string $nombre): string
+    private function generarCodigoAutomatico(string $nombre): string
     {
         $base = strtoupper(Str::limit(Str::slug($nombre, ''), 10, ''));
         $base = $base !== '' ? $base : 'PROD';
 
         do {
-            $sku = 'AUTO-' . $base . '-' . str_pad((string) random_int(1, 9999), 4, '0', STR_PAD_LEFT);
-        } while (Producto::withTrashed()->where('sku', $sku)->exists());
+            $codigo = 'AUTO-' . $base . '-' . str_pad((string) random_int(1, 9999), 4, '0', STR_PAD_LEFT);
+        } while (Producto::withTrashed()->where('codigo', $codigo)->exists());
 
-        return $sku;
+        return $codigo;
     }
 
     private function registrarLoteCompra(Compra $compra, DetalleCompra $detalle, int $index): ?int
@@ -474,6 +491,8 @@ class CompraController extends Controller
         }
     }
 }
+
+
 
 
 

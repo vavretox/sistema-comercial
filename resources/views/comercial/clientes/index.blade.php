@@ -1,19 +1,65 @@
 @extends('layouts.app')
 
 @section('content')
+<style>
+.page-actions-toolbar {
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-start;
+    gap:16px;
+    flex-wrap:wrap;
+}
+.page-actions-main {
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    align-items:center;
+}
+.page-actions-more {
+    position:relative;
+}
+.page-actions-more summary {
+    list-style:none;
+    cursor:pointer;
+}
+.page-actions-more summary::-webkit-details-marker {
+    display:none;
+}
+.page-actions-panel {
+    position:absolute;
+    right:0;
+    top:calc(100% + 8px);
+    min-width:240px;
+    padding:12px;
+    border:1px solid var(--line);
+    border-radius:14px;
+    background:linear-gradient(180deg, var(--card-1), var(--card-2));
+    box-shadow:var(--shadow);
+    display:grid;
+    gap:8px;
+    z-index:20;
+}
+</style>
 <div class="card">
     <div class="page-header">
         <div>
             <h1 style="margin:0;">Clientes</h1>
-            <div class="page-subtitle">Gestion de clientes minoristas y mayoristas con datos comerciales y GPS.</div>
+            <div class="page-subtitle">Administra clientes minoristas y mayoristas con sus datos comerciales y ubicacion.</div>
         </div>
-        <div class="actions">
-            <button type="button" class="btn" id="btn-open-import">Importar Excel</button>
-            <button type="button" class="btn" id="btn-open-export-xlsx">Exportar Excel</button>
-            <button type="button" class="btn" id="btn-open-export-pdf">Exportar PDF</button>
-            <a href="{{ route('comercial.clientes.plantilla') }}" class="btn">Descargar plantilla</a>
-            <a href="{{ route('comercial.clientes.mapa', request()->query()) }}" class="btn">Ver mapa</a>
-            <a class="btn btn-primary" href="{{ route('comercial.clientes.create') }}">+ Nuevo cliente</a>
+        <div class="page-actions-toolbar">
+            <div class="page-actions-main">
+                <a href="{{ route('comercial.clientes.mapa', request()->query()) }}" class="btn">Ver mapa</a>
+                <a class="btn btn-primary" href="{{ route('comercial.clientes.create') }}">+ Nuevo cliente</a>
+            </div>
+            <details class="page-actions-more">
+                <summary class="btn">Mas acciones</summary>
+                <div class="page-actions-panel">
+                    <button type="button" class="btn" id="btn-open-import">Importar Excel</button>
+                    <button type="button" class="btn" id="btn-open-export-xlsx">Exportar Excel</button>
+                    <button type="button" class="btn" id="btn-open-export-pdf">Exportar PDF</button>
+                    <a href="{{ route('comercial.clientes.plantilla') }}" class="btn">Descargar plantilla</a>
+                </div>
+            </details>
         </div>
     </div>
 
@@ -150,7 +196,7 @@
         <div class="mini-modal-head">
             <div>
                 <h3>Importar clientes</h3>
-                <div class="help">Puedes importar XLSX o CSV UTF-8. Si existe un error, no se importa ninguna fila.</div>
+                <div class="help">Puedes importar XLSX o CSV UTF-8. Usa la columna <strong>nombre</strong> como dato principal del cliente. Si existe un error, no se importa ninguna fila.</div>
             </div>
         </div>
         <form method="POST" action="{{ route('comercial.clientes.importar') }}" enctype="multipart/form-data" class="stack-14">
@@ -182,8 +228,6 @@
             <div class="grid grid-3">
                 <label class="check-card"><input type="checkbox" name="columns[]" value="id"><span>ID</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="nombre" checked><span>Nombre</span></label>
-                <label class="check-card"><input type="checkbox" name="columns[]" value="first_name" checked><span>Nombres</span></label>
-                <label class="check-card"><input type="checkbox" name="columns[]" value="last_name" checked><span>Apellidos</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="tipo_cliente" checked><span>Tipo cliente</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="ruta_venta_id"><span>Ruta venta id</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="ci" checked><span>CI</span></label>
@@ -228,8 +272,6 @@
             <div class="grid grid-3">
                 <label class="check-card"><input type="checkbox" name="columns[]" value="id"><span>ID</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="nombre" checked><span>Nombre</span></label>
-                <label class="check-card"><input type="checkbox" name="columns[]" value="first_name" checked><span>Nombres</span></label>
-                <label class="check-card"><input type="checkbox" name="columns[]" value="last_name" checked><span>Apellidos</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="tipo_cliente" checked><span>Tipo cliente</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="ruta_venta_id"><span>Ruta venta id</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="ci" checked><span>CI</span></label>

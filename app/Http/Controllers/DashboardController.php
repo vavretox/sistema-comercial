@@ -220,6 +220,71 @@ class DashboardController extends Controller
             ];
         }
 
+        $prioridades = [];
+        if ($isAdminUser) {
+            $prioridades[] = [
+                'titulo' => 'Stock critico',
+                'detalle' => $stockCriticoTotal > 0
+                    ? $stockCriticoTotal . ' producto(s) requieren reposicion.'
+                    : 'No hay productos bajo minimo.',
+                'ruta' => route('inventario.stock.index', ['solo_con_stock' => 1]),
+                'cta' => 'Revisar inventario',
+                'nivel' => $stockCriticoTotal > 0 ? 'warn' : 'ok',
+            ];
+            $prioridades[] = [
+                'titulo' => 'Cuentas por cobrar',
+                'detalle' => number_format($cxc, 2, '.', ',') . ' Bs pendientes en cartera activa.',
+                'ruta' => route('ventas.cobranzas.index', ['situacion' => 'por_cobrar']),
+                'cta' => 'Ir a cobranzas',
+                'nivel' => $cxc > 0 ? 'info' : 'ok',
+            ];
+            $prioridades[] = [
+                'titulo' => 'Lotes por vencer',
+                'detalle' => count($proximosVencer) > 0
+                    ? count($proximosVencer) . ' lote(s) dentro de 30 dias.'
+                    : 'Sin alertas de vencimiento proximas.',
+                'ruta' => route('inventario.stock.index', ['solo_con_stock' => 1]),
+                'cta' => 'Ver vencimientos',
+                'nivel' => count($proximosVencer) > 0 ? 'danger' : 'ok',
+            ];
+        } else {
+            $prioridades[] = [
+                'titulo' => 'Tus ventas pendientes',
+                'detalle' => $ventasConSaldo . ' venta(s) confirmadas aun tienen saldo.',
+                'ruta' => route('ventas.cobranzas.index', ['situacion' => 'por_cobrar']),
+                'cta' => 'Cobrar ahora',
+                'nivel' => $ventasConSaldo > 0 ? 'warn' : 'ok',
+            ];
+            $prioridades[] = [
+                'titulo' => 'Ventas del dia',
+                'detalle' => number_format($ventasHoy, 2, '.', ',') . ' Bs confirmados hoy.',
+                'ruta' => route('ventas.ventas.index', ['fecha_desde' => $hoy, 'fecha_hasta' => $hoy]),
+                'cta' => 'Ver ventas',
+                'nivel' => $ventasHoy > 0 ? 'info' : 'ok',
+            ];
+            $prioridades[] = [
+                'titulo' => 'Clientes atendidos',
+                'detalle' => $clientesAtendidosSemana . ' cliente(s) atendidos en los ultimos 7 dias.',
+                'ruta' => route('ventas.ventas.create'),
+                'cta' => 'Nueva venta',
+                'nivel' => 'ok',
+            ];
+        }
+
+        $accesosRapidos = $isAdminUser
+            ? [
+                ['label' => 'Ventas', 'ruta' => route('ventas.ventas.index')],
+                ['label' => 'Cobranzas', 'ruta' => route('ventas.cobranzas.index')],
+                ['label' => 'Inventario', 'ruta' => route('inventario.stock.index')],
+                ['label' => 'Compras', 'ruta' => route('compras.compras.index')],
+            ]
+            : [
+                ['label' => 'Nueva venta', 'ruta' => route('ventas.ventas.create')],
+                ['label' => 'Tus cobranzas', 'ruta' => route('ventas.cobranzas.index')],
+                ['label' => 'Cambios y devoluciones', 'ruta' => route('ventas.devoluciones.index')],
+                ['label' => 'Ruta del dia', 'ruta' => route('ventas.rutas.index')],
+            ];
+
         return view('dashboard.index', compact(
             'kpis',
             'ventasSemana',
@@ -231,7 +296,9 @@ class DashboardController extends Controller
             'proximosVencer',
             'topProductos',
             'isAdminUser',
-            'rutaVendedor'
+            'rutaVendedor',
+            'prioridades',
+            'accesosRapidos'
         ));
     }
 

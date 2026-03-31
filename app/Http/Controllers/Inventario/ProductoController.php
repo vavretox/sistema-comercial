@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Inventario;
 
+use App\Http\Controllers\Concerns\InteractsWithSimpleSheets;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Inventario\QuickStoreProductoRequest;
 use App\Http\Requests\Inventario\StoreProductoRequest;
 use App\Models\Compras\DetalleCompra;
 use App\Models\Inventario\Almacen;
@@ -25,9 +27,11 @@ use Symfony\Component\HttpFoundation\Response;
 
 class ProductoController extends Controller
 {
+    use InteractsWithSimpleSheets;
+
     private array $columnasExport = [
         'id' => 'ID',
-        'sku' => 'SKU',
+        'codigo' => 'CODIGO',
         'nombre' => 'NOMBRE',
         'codigo_barras' => 'CODIGO_BARRAS',
         'categoria' => 'CATEGORIA',
@@ -46,16 +50,37 @@ class ProductoController extends Controller
         $q = trim((string) $request->query('q', ''));
         $estado = $request->query('estado');
 
-        $productos = Producto::query()
+        $query = Producto::query()
+            ->when($q !== '', fn ($builder) => $this->aplicarBusquedaProductos($builder, $q))
+            ->when(in_array($estado, ['activo', 'inactivo', 'descontinuado'], true), fn ($builder) => $builder->where('estado', $estado));
+
+        $productos = (clone $query)
             ->with(['categoria', 'marca', 'unidadMedida'])
             ->withSum('stockAlmacenes', 'stock_actual')
-            ->when($q !== '', fn ($query) => $this->aplicarBusquedaProductos($query, $q))
-            ->when(in_array($estado, ['activo', 'inactivo', 'descontinuado'], true), fn ($query) => $query->where('estado', $estado))
             ->orderByDesc('id')
             ->paginate(15)
             ->withQueryString();
 
-        return view('inventario.productos.index', compact('productos', 'q', 'estado'));
+        $stockQuery = (clone $query)
+            ->withSum('stockAlmacenes', 'stock_actual')
+            ->get(['id', 'stock_minimo']);
+
+        $resumen = [
+            'total' => (clone $query)->count(),
+            'activos' => (clone $query)->where('estado', 'activo')->count(),
+            'descontinuados' => (clone $query)->where('estado', 'descontinuado')->count(),
+            'stock_bajo' => $stockQuery->filter(function ($producto) {
+                $stockActual = (float) ($producto->stock_almacenes_sum_stock_actual ?? 0);
+                return $stockActual <= (float) ($producto->stock_minimo ?? 0);
+            })->count(),
+        ];
+
+        $filtrosActivos = collect([
+            $q !== '' ? 'Busqueda' : null,
+            in_array($estado, ['activo', 'inactivo', 'descontinuado'], true) ? 'Estado' : null,
+        ])->filter()->values();
+
+        return view('inventario.productos.index', compact('productos', 'q', 'estado', 'resumen', 'filtrosActivos'));
     }
 
     public function sugerencias(Request $request): JsonResponse
@@ -67,11 +92,11 @@ class ProductoController extends Controller
         }
 
         $items = Producto::query()
-            ->select(['id', 'sku', 'nombre', 'codigo_barras', 'estado'])
+            ->select(['id', 'codigo', 'nombre', 'codigo_barras', 'estado'])
             ->when(in_array($estado, ['activo', 'inactivo', 'descontinuado'], true), fn ($query) => $query->where('estado', $estado))
             ->where(function ($query) use ($q) {
                 $query->where('nombre', 'like', "%{$q}%")
-                    ->orWhere('sku', 'like', "%{$q}%")
+                    ->orWhere('codigo', 'like', "%{$q}%")
                     ->orWhere('codigo_barras', 'like', "%{$q}%");
             })
             ->orderByDesc('id')
@@ -79,11 +104,11 @@ class ProductoController extends Controller
             ->get()
             ->map(fn ($p) => [
                 'id' => (int) $p->id,
-                'sku' => (string) ($p->sku ?? ''),
+                'codigo' => (string) ($p->codigo ?? ''),
                 'nombre' => (string) ($p->nombre ?? ''),
                 'codigo_barras' => (string) ($p->codigo_barras ?? ''),
                 'estado' => (string) ($p->estado ?? ''),
-                'texto' => trim((string) (($p->sku ?? '') . ' - ' . ($p->nombre ?? ''))),
+                'texto' => trim((string) (($p->codigo ?? '') . ' - ' . ($p->nombre ?? ''))),
             ])
             ->values();
 
@@ -98,7 +123,7 @@ class ProductoController extends Controller
             ->values()
             ->all();
         if (count($columns) === 0) {
-            $columns = ['sku', 'nombre', 'categoria', 'precio_venta_minorista', 'stock'];
+            $columns = ['codigo', 'nombre', 'categoria', 'precio_venta_minorista', 'stock'];
         }
         $headers = array_map(fn ($col) => $this->columnasExport[$col], $columns);
         $rows = [$headers];
@@ -163,7 +188,7 @@ class ProductoController extends Controller
             ->values()
             ->all();
         if (count($columns) === 0) {
-            $columns = ['sku', 'nombre', 'categoria', 'precio_venta_minorista', 'stock'];
+            $columns = ['codigo', 'nombre', 'categoria', 'precio_venta_minorista', 'stock'];
         }
 
         $productos = $this->queryProductosFiltrados($request)->get();
@@ -192,52 +217,41 @@ class ProductoController extends Controller
 
     public function store(StoreProductoRequest $request): RedirectResponse
     {
-        $data = $request->validated();
-        $data = $this->resolverCatalogos($data);
-        $data['created_by'] = $this->actorId();
-        $data['impuesto_porcentaje'] = 0;
+        $producto = $this->crearProductoDesdeDatos($request, $request->validated());
+        $this->registrarBitacoraProducto('producto.creado', $producto, ['nombre' => $producto->nombre, 'codigo' => $producto->codigo]);
 
-        $rutaImagen = $this->procesarImagenRequest($request, $data, null);
-        if (! empty($rutaImagen)) {
-            $data['imagen'] = $rutaImagen;
+        if ($request->boolean('create_another')) {
+            return redirect()
+                ->route('inventario.productos.create')
+                ->with('success', 'Producto creado correctamente. Ya puedes cargar el siguiente.');
         }
-        if (! empty($data['imagen_base64']) && empty($rutaImagen)) {
-            Log::warning('Producto store: imagen_base64 recibida pero no se pudo procesar', [
-                'user_id' => $this->actorIdOrNull(),
-                'len' => strlen((string) $data['imagen_base64']),
-            ]);
-        }
-        unset($data['imagen_file']);
-        unset($data['imagen_base64']);
-        $data['margen_porcentaje'] = $this->calcularMargenPorcentaje(
-            (float) ($data['precio_compra'] ?? 0),
-            (float) ($data['precio_venta_minorista'] ?? 0)
-        );
-
-        $presentacionesPayload = [
-            'usar_java' => (bool) ($data['usar_java'] ?? false),
-            'factor_java' => $data['factor_java'] ?? null,
-            'precio_venta_java' => $data['precio_venta_java'] ?? null,
-            'usar_caja' => (bool) ($data['usar_caja'] ?? false),
-            'factor_caja' => $data['factor_caja'] ?? null,
-            'precio_venta_caja' => $data['precio_venta_caja'] ?? null,
-        ];
-        unset(
-            $data['usar_java'],
-            $data['factor_java'],
-            $data['precio_venta_java'],
-            $data['usar_caja'],
-            $data['factor_caja'],
-            $data['precio_venta_caja'],
-        );
-
-        $producto = Producto::create($data);
-        $this->sincronizarPresentacionesProducto($producto, $presentacionesPayload);
-        $this->registrarBitacoraProducto('producto.creado', $producto, ['nombre' => $producto->nombre, 'sku' => $producto->sku]);
 
         return redirect()
             ->route('inventario.productos.show', $producto)
             ->with('success', 'Producto creado correctamente.');
+    }
+
+    public function quickStore(QuickStoreProductoRequest $request): JsonResponse
+    {
+        $producto = $this->crearProductoDesdeDatos($request, $request->validated());
+        $producto->load(['presentaciones' => fn ($q) => $q->where('activo', true)->orderByDesc('es_base')->orderBy('id')]);
+
+        return response()->json([
+            'message' => 'Producto creado correctamente.',
+            'item' => [
+                'id' => (int) $producto->id,
+                'codigo' => (string) ($producto->codigo ?? ''),
+                'nombre' => (string) $producto->nombre,
+                'precio_venta_minorista' => (float) $producto->precio_venta_minorista,
+                'presentaciones' => $producto->presentaciones->map(fn ($p) => [
+                    'id' => (int) $p->id,
+                    'nombre' => (string) $p->nombre,
+                    'factor' => (float) $p->factor_unidades,
+                    'precio' => (float) ($p->precio_venta_referencia ?? 0),
+                    'es_base' => (bool) $p->es_base,
+                ])->values()->all(),
+            ],
+        ], 201);
     }
 
     public function show(Producto $producto): View
@@ -341,7 +355,7 @@ class ProductoController extends Controller
     public function update(StoreProductoRequest $request, Producto $producto): RedirectResponse
     {
         $before = $producto->only([
-            'sku', 'nombre', 'categoria_id', 'marca_id', 'unidad_medida_id',
+            'codigo', 'nombre', 'categoria_id', 'marca_id', 'unidad_medida_id',
             'precio_venta_minorista', 'precio_venta_mayorista', 'margen_porcentaje', 'estado'
         ]);
 
@@ -397,7 +411,7 @@ class ProductoController extends Controller
         $this->sincronizarPresentacionesProducto($producto, $presentacionesPayload);
         $producto->refresh();
         $after = $producto->only([
-            'sku', 'nombre', 'categoria_id', 'marca_id', 'unidad_medida_id',
+            'codigo', 'nombre', 'categoria_id', 'marca_id', 'unidad_medida_id',
             'precio_venta_minorista', 'precio_venta_mayorista', 'margen_porcentaje', 'estado'
         ]);
         $changes = [];
@@ -503,7 +517,7 @@ class ProductoController extends Controller
                 }
             }
 
-            $requiredHeaders = ['sku', 'nombre'];
+            $requiredHeaders = ['codigo', 'nombre'];
             foreach ($requiredHeaders as $required) {
                 if (! in_array($required, $headers, true)) {
                     return back()->withErrors([
@@ -512,11 +526,11 @@ class ProductoController extends Controller
                 }
             }
 
-            $duplicados = $this->detectarDuplicadosSku($records);
+            $duplicados = $this->detectarDuplicadosCodigo($records);
             if (count($duplicados) > 0) {
                 $pendingToken = $this->guardarImportPendiente($headers, $records);
                 return back()
-                    ->with('warning', 'Se encontraron productos con SKU ya existente.')
+                    ->with('warning', 'Se encontraron productos con codigo ya existente.')
                     ->with('import_pending', [
                         'token' => $pendingToken,
                         'count' => count($duplicados),
@@ -535,13 +549,13 @@ class ProductoController extends Controller
             $row = (array) ($record['row'] ?? []);
 
             try {
-                $sku = strtoupper(preg_replace('/\s+/', '', (string) ($row['sku'] ?? '')));
+                $codigo = strtoupper(preg_replace('/\s+/', '', (string) ($row['codigo'] ?? '')));
                 $nombre = Str::upper(trim((string) ($row['nombre'] ?? '')));
                 $categoriaNombre = Str::upper(trim((string) ($row['categoria'] ?? '')));
                 $unidadAbrev = strtoupper(trim((string) ($row['unidad_abreviatura'] ?? '')));
 
-                if ($sku === '') {
-                    $errors[] = "Linea {$line}: SKU es obligatorio.";
+                if ($codigo === '') {
+                    $errors[] = "Linea {$line}: Codigo es obligatorio.";
                     continue;
                 }
                 if ($nombre === '') {
@@ -587,7 +601,9 @@ class ProductoController extends Controller
                     : 'activo';
 
                 $codigoBarras = $this->upperNullable($row['codigo_barras'] ?? null);
-                $producto = Producto::query()->where('sku', $sku)->first();
+                $producto = Producto::query()
+                    ->where('codigo', $codigo)
+                    ->first();
 
                 if ($codigoBarras !== null) {
                     $conflictoCodigo = Producto::query()
@@ -601,7 +617,7 @@ class ProductoController extends Controller
                 }
 
                 $payload = [
-                    'sku' => $sku,
+                    'codigo' => $codigo,
                     'codigo_barras' => $codigoBarras,
                     'nombre' => $nombre,
                     'categoria_id' => $categoria->id,
@@ -654,7 +670,7 @@ class ProductoController extends Controller
     {
         $filename = 'plantilla_productos_importacion.xlsx';
         $columns = [
-            'sku',
+            'codigo',
             'nombre',
             'codigo_barras',
             'categoria',
@@ -783,6 +799,52 @@ class ProductoController extends Controller
         return $data;
     }
 
+    private function crearProductoDesdeDatos(Request $request, array $data): Producto
+    {
+        $data = $this->resolverCatalogos($data);
+        $data['created_by'] = $this->actorId();
+        $data['impuesto_porcentaje'] = 0;
+
+        $rutaImagen = $this->procesarImagenRequest($request, $data, null);
+        if (! empty($rutaImagen)) {
+            $data['imagen'] = $rutaImagen;
+        }
+        if (! empty($data['imagen_base64']) && empty($rutaImagen)) {
+            Log::warning('Producto store: imagen_base64 recibida pero no se pudo procesar', [
+                'user_id' => $this->actorIdOrNull(),
+                'len' => strlen((string) $data['imagen_base64']),
+            ]);
+        }
+        unset($data['imagen_file']);
+        unset($data['imagen_base64']);
+        $data['margen_porcentaje'] = $this->calcularMargenPorcentaje(
+            (float) ($data['precio_compra'] ?? 0),
+            (float) ($data['precio_venta_minorista'] ?? 0)
+        );
+
+        $presentacionesPayload = [
+            'usar_java' => (bool) ($data['usar_java'] ?? false),
+            'factor_java' => $data['factor_java'] ?? null,
+            'precio_venta_java' => $data['precio_venta_java'] ?? null,
+            'usar_caja' => (bool) ($data['usar_caja'] ?? false),
+            'factor_caja' => $data['factor_caja'] ?? null,
+            'precio_venta_caja' => $data['precio_venta_caja'] ?? null,
+        ];
+        unset(
+            $data['usar_java'],
+            $data['factor_java'],
+            $data['precio_venta_java'],
+            $data['usar_caja'],
+            $data['factor_caja'],
+            $data['precio_venta_caja'],
+        );
+
+        $producto = Producto::create($data);
+        $this->sincronizarPresentacionesProducto($producto, $presentacionesPayload);
+
+        return $producto;
+    }
+
     private function queryProductosFiltrados(Request $request)
     {
         $q = trim((string) ($request->input('q', $request->query('q', ''))));
@@ -824,7 +886,7 @@ class ProductoController extends Controller
             foreach ($terms as $t) {
                 $outer->orWhere(function ($inner) use ($t) {
                     $inner->where('nombre', 'like', "%{$t}%")
-                        ->orWhere('sku', 'like', "%{$t}%")
+                        ->orWhere('codigo', 'like', "%{$t}%")
                         ->orWhere('codigo_barras', 'like', "%{$t}%");
                 });
             }
@@ -835,7 +897,7 @@ class ProductoController extends Controller
     {
         return match ($col) {
             'id' => (string) $producto->id,
-            'sku' => (string) $producto->sku,
+            'codigo' => (string) ($producto->codigo ?? ''),
             'nombre' => (string) $producto->nombre,
             'codigo_barras' => (string) ($producto->codigo_barras ?? ''),
             'categoria' => (string) ($producto->categoria->nombre ?? ''),
@@ -1080,21 +1142,6 @@ class ProductoController extends Controller
         return $ruta;
     }
 
-    private function detectarSeparadorCsv(string $headerLine): string
-    {
-        return substr_count($headerLine, ';') > substr_count($headerLine, ',') ? ';' : ',';
-    }
-
-    private function normalizarHeadersCsv(array $headers): array
-    {
-        return array_map(function ($h) {
-            $h = trim((string) $h);
-            $h = strtolower($h);
-            $h = str_replace([' ', '-'], '_', $h);
-            return $h;
-        }, $headers);
-    }
-
     private function csvNullable(mixed $value): ?string
     {
         $v = trim((string) ($value ?? ''));
@@ -1107,33 +1154,37 @@ class ProductoController extends Controller
         return $v === null ? null : Str::upper($v);
     }
 
-    private function detectarDuplicadosSku(array $records): array
+    private function detectarDuplicadosCodigo(array $records): array
     {
-        $skus = collect($records)
-            ->map(fn ($r) => strtoupper(preg_replace('/\s+/', '', (string) (($r['row']['sku'] ?? '')))))
+        $codigos = collect($records)
+            ->map(fn ($r) => strtoupper(preg_replace('/\s+/', '', (string) (($r['row']['codigo'] ?? '')))))
             ->filter()
             ->unique()
             ->values();
 
-        if ($skus->isEmpty()) {
+        if ($codigos->isEmpty()) {
             return [];
         }
 
-        $existentes = Producto::query()->whereIn('sku', $skus->all())->pluck('sku')->all();
+        $existentes = Producto::query()
+            ->whereIn('codigo', $codigos->all())
+            ->get(['codigo'])
+            ->map(fn ($p) => strtoupper((string) $p->codigo))
+            ->all();
         $map = array_fill_keys($existentes, true);
 
         $duplicados = [];
         foreach ($records as $record) {
             $line = (int) ($record['line'] ?? 0);
             $row = (array) ($record['row'] ?? []);
-            $sku = strtoupper(preg_replace('/\s+/', '', (string) ($row['sku'] ?? '')));
-            if ($sku === '') {
+            $codigo = strtoupper(preg_replace('/\s+/', '', (string) ($row['codigo'] ?? '')));
+            if ($codigo === '') {
                 continue;
             }
-            if (isset($map[$sku])) {
+            if (isset($map[$codigo])) {
                 $duplicados[] = [
                     'line' => $line,
-                    'sku' => $sku,
+                    'codigo' => $codigo,
                 ];
             }
         }
@@ -1141,49 +1192,49 @@ class ProductoController extends Controller
         return $duplicados;
     }
 
-    private function validarSkuNombreCoincidenConProductos(array $records): array
+    private function validarCodigoNombreCoincidenConProductos(array $records): array
     {
-        $skus = collect($records)
-            ->map(fn ($r) => strtoupper(preg_replace('/\s+/', '', (string) (($r['row']['sku'] ?? '')))))
+        $codigos = collect($records)
+            ->map(fn ($r) => strtoupper(preg_replace('/\s+/', '', (string) (($r['row']['codigo'] ?? '')))))
             ->filter()
             ->unique()
             ->values();
 
-        if ($skus->isEmpty()) {
+        if ($codigos->isEmpty()) {
             return [];
         }
 
         $productos = Producto::query()
-            ->select(['sku', 'nombre'])
-            ->whereIn('sku', $skus->all())
+            ->select(['codigo', 'nombre'])
+            ->whereIn('codigo', $codigos->all())
             ->get()
-            ->keyBy('sku');
+            ->keyBy(fn ($p) => strtoupper((string) $p->codigo));
 
         $errores = [];
         foreach ($records as $record) {
             $line = (int) ($record['line'] ?? 0);
             $row = (array) ($record['row'] ?? []);
-            $sku = strtoupper(preg_replace('/\s+/', '', (string) ($row['sku'] ?? '')));
+            $codigo = strtoupper(preg_replace('/\s+/', '', (string) (($row['codigo'] ?? ''))));
             $nombre = $this->normalizarTextoComparacion((string) ($row['nombre'] ?? ''));
 
-            if ($sku === '') {
-                $errores[] = ['line' => $line, 'detalle' => 'SKU vacio'];
+            if ($codigo === '') {
+                $errores[] = ['line' => $line, 'detalle' => 'Codigo vacio'];
                 continue;
             }
             if ($nombre === '') {
-                $errores[] = ['line' => $line, 'detalle' => "SKU {$sku} sin nombre"];
+                $errores[] = ['line' => $line, 'detalle' => "Codigo {$codigo} sin nombre"];
                 continue;
             }
 
-            $producto = $productos->get($sku);
+            $producto = $productos->get($codigo);
             if (! $producto) {
-                $errores[] = ['line' => $line, 'detalle' => "SKU {$sku} no existe"];
+                $errores[] = ['line' => $line, 'detalle' => "Codigo {$codigo} no existe"];
                 continue;
             }
 
             $nombreDb = $this->normalizarTextoComparacion((string) $producto->nombre);
             if ($nombre !== $nombreDb) {
-                $errores[] = ['line' => $line, 'detalle' => "SKU {$sku} no coincide con nombre de productos"];
+                $errores[] = ['line' => $line, 'detalle' => "Codigo {$codigo} no coincide con nombre de productos"];
             }
         }
 
@@ -1227,348 +1278,12 @@ class ProductoController extends Controller
         }
     }
 
-    private function buildXlsxSheetXml(array $rows): string
-    {
-        $rowCount = count($rows);
-        $colCount = 0;
-        foreach ($rows as $row) {
-            $colCount = max($colCount, count($row));
-        }
-        $lastCell = $this->columnLetter(max(1, $colCount)) . max(1, $rowCount);
-
-        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<dimension ref="A1:' . $lastCell . '"/>'
-            . '<sheetViews><sheetView workbookViewId="0"/></sheetViews>'
-            . '<sheetFormatPr defaultRowHeight="15"/>'
-            . '<sheetData>';
-
-        foreach ($rows as $rIndex => $row) {
-            $r = $rIndex + 1;
-            $xml .= '<row r="' . $r . '">';
-            foreach ($row as $cIndex => $value) {
-                $c = $cIndex + 1;
-                $cellRef = $this->columnLetter($c) . $r;
-                $safe = htmlspecialchars((string) $value, ENT_XML1 | ENT_COMPAT, 'UTF-8');
-                $xml .= '<c r="' . $cellRef . '" t="inlineStr"><is><t>' . $safe . '</t></is></c>';
-            }
-            $xml .= '</row>';
-        }
-
-        $xml .= '</sheetData></worksheet>';
-        return $xml;
-    }
-
-    private function columnLetter(int $index): string
-    {
-        $letter = '';
-        while ($index > 0) {
-            $mod = ($index - 1) % 26;
-            $letter = chr(65 + $mod) . $letter;
-            $index = intdiv($index - 1, 26);
-        }
-        return $letter;
-    }
-
-    private function buildZipWithoutExtension(array $files): string
-    {
-        $offset = 0;
-        $localParts = '';
-        $centralParts = '';
-
-        [$dosTime, $dosDate] = $this->dosDateTime();
-
-        foreach ($files as $name => $content) {
-            $name = str_replace('\\', '/', (string) $name);
-            $content = (string) $content;
-            $crc = crc32($content);
-            $size = strlen($content);
-
-            $localHeader = pack(
-                'VvvvvvVVVvv',
-                0x04034b50,
-                20,
-                0,
-                0,
-                $dosTime,
-                $dosDate,
-                $crc,
-                $size,
-                $size,
-                strlen($name),
-                0
-            );
-
-            $localParts .= $localHeader . $name . $content;
-
-            $centralHeader = pack(
-                'VvvvvvvVVVvvvvvVV',
-                0x02014b50,
-                20,
-                20,
-                0,
-                0,
-                $dosTime,
-                $dosDate,
-                $crc,
-                $size,
-                $size,
-                strlen($name),
-                0,
-                0,
-                0,
-                0,
-                0,
-                $offset
-            );
-            $centralParts .= $centralHeader . $name;
-
-            $offset += strlen($localHeader) + strlen($name) + $size;
-        }
-
-        $centralSize = strlen($centralParts);
-        $end = pack(
-            'VvvvvVVv',
-            0x06054b50,
-            0,
-            0,
-            count($files),
-            count($files),
-            $centralSize,
-            $offset,
-            0
-        );
-
-        return $localParts . $centralParts . $end;
-    }
-
-    private function dosDateTime(): array
-    {
-        $dt = now();
-        $year = max(1980, (int) $dt->format('Y'));
-        $month = (int) $dt->format('n');
-        $day = (int) $dt->format('j');
-        $hour = (int) $dt->format('G');
-        $minute = (int) $dt->format('i');
-        $second = (int) $dt->format('s');
-
-        $dosTime = ($hour << 11) | ($minute << 5) | intdiv($second, 2);
-        $dosDate = (($year - 1980) << 9) | ($month << 5) | $day;
-
-        return [$dosTime, $dosDate];
-    }
-
-    private function leerRegistrosDesdeXlsx(string $path): array
-    {
-        $entries = $this->leerEntradasZip($path);
-        if (! isset($entries['xl/worksheets/sheet1.xml'])) {
-            return [[], []];
-        }
-
-        $sharedStrings = [];
-        if (isset($entries['xl/sharedStrings.xml'])) {
-            $sx = @simplexml_load_string($entries['xl/sharedStrings.xml']);
-            if ($sx !== false) {
-                $nodes = $sx->xpath("//*[local-name()='si']");
-                if (is_array($nodes)) {
-                    foreach ($nodes as $si) {
-                        $t = $si->xpath(".//*[local-name()='t']");
-                        $sharedStrings[] = is_array($t) && isset($t[0]) ? (string) $t[0] : '';
-                    }
-                }
-            }
-        }
-
-        $sheet = @simplexml_load_string($entries['xl/worksheets/sheet1.xml']);
-        if ($sheet === false) {
-            return [[], []];
-        }
-        $rowNodes = $sheet->xpath("//*[local-name()='sheetData']/*[local-name()='row']");
-        if (! is_array($rowNodes) || count($rowNodes) === 0) {
-            return [[], []];
-        }
-
-        $rows = [];
-        foreach ($rowNodes as $rowNode) {
-            $cells = [];
-            $cellNodes = $rowNode->xpath("./*[local-name()='c']");
-            if (! is_array($cellNodes)) {
-                continue;
-            }
-            foreach ($cellNodes as $cell) {
-                $ref = (string) $cell['r'];
-                $col = preg_replace('/\d+/', '', $ref);
-                $colIndex = $this->columnIndexFromLetter($col);
-
-                $type = (string) $cell['t'];
-                $value = '';
-                if ($type === 'inlineStr') {
-                    $inline = $cell->xpath("./*[local-name()='is']/*[local-name()='t']");
-                    $value = is_array($inline) && isset($inline[0]) ? (string) $inline[0] : '';
-                } else {
-                    $vNode = $cell->xpath("./*[local-name()='v']");
-                    $raw = is_array($vNode) && isset($vNode[0]) ? (string) $vNode[0] : '';
-                    if ($type === 's') {
-                        $idx = (int) $raw;
-                        $value = $sharedStrings[$idx] ?? '';
-                    } else {
-                        $value = $raw;
-                    }
-                }
-                $cells[$colIndex] = $value;
-            }
-            if (! empty($cells)) {
-                ksort($cells);
-                $rows[] = $cells;
-            }
-        }
-
-        if (count($rows) === 0) {
-            return [[], []];
-        }
-
-        $headerCells = array_shift($rows);
-        $maxIndex = max(array_keys($headerCells));
-        $headerList = [];
-        for ($i = 1; $i <= $maxIndex; $i++) {
-            $headerList[] = $headerCells[$i] ?? '';
-        }
-        $headers = $this->normalizarHeadersCsv($headerList);
-
-        $records = [];
-        $line = 2;
-        foreach ($rows as $cells) {
-            $values = [];
-            for ($i = 1; $i <= count($headers); $i++) {
-                $values[] = $cells[$i] ?? null;
-            }
-            $row = array_combine($headers, $values);
-            if (! is_array($row)) {
-                $line++;
-                continue;
-            }
-            $isEmpty = true;
-            foreach ($row as $v) {
-                if (trim((string) ($v ?? '')) !== '') {
-                    $isEmpty = false;
-                    break;
-                }
-            }
-            if (! $isEmpty) {
-                $records[] = ['line' => $line, 'row' => $row];
-            }
-            $line++;
-        }
-
-        return [$headers, $records];
-    }
-
-    private function leerEntradasZip(string $path): array
-    {
-        $bin = @file_get_contents($path);
-        if ($bin === false) {
-            return [];
-        }
-
-        $length = strlen($bin);
-        $entries = [];
-
-        // Buscar End of Central Directory para leer tamanos reales (compatible con Data Descriptor).
-        $tailSize = min($length, 65557);
-        $tail = substr($bin, $length - $tailSize, $tailSize);
-        $eocdPosTail = strrpos($tail, "\x50\x4b\x05\x06");
-        if ($eocdPosTail === false) {
-            return [];
-        }
-        $eocdOffset = ($length - $tailSize) + $eocdPosTail;
-        if ($eocdOffset + 22 > $length) {
-            return [];
-        }
-        $eocd = unpack('vdisk/vdiskStart/ventriesDisk/ventriesTotal/VcdSize/VcdOffset/vcommentLen', substr($bin, $eocdOffset + 4, 18));
-        if (! is_array($eocd)) {
-            return [];
-        }
-        $cdOffset = (int) $eocd['cdOffset'];
-        $cdSize = (int) $eocd['cdSize'];
-        $cdEnd = $cdOffset + $cdSize;
-        if ($cdOffset < 0 || $cdEnd > $length) {
-            return [];
-        }
-
-        $ptr = $cdOffset;
-        while ($ptr + 46 <= $cdEnd) {
-            $sig = unpack('V', substr($bin, $ptr, 4))[1] ?? 0;
-            if ($sig !== 0x02014b50) {
-                break;
-            }
-
-            $h = unpack(
-                'vverMade/vverNeed/vflags/vmethod/vtime/vdate/Vcrc/Vcsize/Vusize/vnlen/veflen/vclen/vdisk/vintattr/Vextattr/VlocalOffset',
-                substr($bin, $ptr + 4, 42)
-            );
-            if (! is_array($h)) {
-                break;
-            }
-
-            $name = substr($bin, $ptr + 46, (int) $h['nlen']);
-            $ptr += 46 + (int) $h['nlen'] + (int) $h['eflen'] + (int) $h['clen'];
-
-            if ($name === '' || str_ends_with($name, '/')) {
-                continue;
-            }
-
-            $localOffset = (int) $h['localOffset'];
-            if ($localOffset + 30 > $length) {
-                continue;
-            }
-            $localSig = unpack('V', substr($bin, $localOffset, 4))[1] ?? 0;
-            if ($localSig !== 0x04034b50) {
-                continue;
-            }
-            $localHeader = unpack(
-                'vversion/vflags/vmethod/vtime/vdate/Vcrc/Vcsize/Vusize/vnlen/veflen',
-                substr($bin, $localOffset + 4, 26)
-            );
-            if (! is_array($localHeader)) {
-                continue;
-            }
-
-            $dataStart = $localOffset + 30 + (int) $localHeader['nlen'] + (int) $localHeader['eflen'];
-            $csize = (int) $h['csize'];
-            if ($dataStart + $csize > $length) {
-                continue;
-            }
-            $data = substr($bin, $dataStart, $csize);
-            $method = (int) $h['method'];
-
-            if ($method === 0) {
-                $content = $data;
-            } elseif ($method === 8) {
-                $content = @gzinflate($data);
-                if ($content === false) {
-                    $content = '';
-                }
-            } else {
-                $content = '';
-            }
-
-            $entries[$name] = $content;
-        }
-
-        return $entries;
-    }
-
-    private function columnIndexFromLetter(string $letters): int
-    {
-        $letters = strtoupper(trim($letters));
-        $index = 0;
-        $len = strlen($letters);
-        for ($i = 0; $i < $len; $i++) {
-            $index = ($index * 26) + (ord($letters[$i]) - 64);
-        }
-        return max(1, $index);
-    }
 }
+
+
+
+
+
 
 
 

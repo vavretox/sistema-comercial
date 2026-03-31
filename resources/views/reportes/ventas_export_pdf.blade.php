@@ -43,8 +43,8 @@
             <strong>Bs {{ number_format((float) ($kpis['monto_costo_vendido'] ?? 0), 2) }}</strong>
         </div>
         <div class="card">
-            <span class="muted">Ganancia est.</span>
-            <strong>Bs {{ number_format((float) ($kpis['ganancia_estimada'] ?? 0), 2) }}</strong>
+            <span class="muted">Utilidad bruta</span>
+            <strong>Bs {{ number_format((float) ($kpis['utilidad_bruta'] ?? $kpis['ganancia_estimada'] ?? 0), 2) }}</strong>
         </div>
         <div class="card">
             <span class="muted">Cobrado</span>
@@ -137,6 +137,38 @@
                     </tr>
                 @empty
                     <tr><td colspan="4">Sin datos.</td></tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+
+    <div class="section">
+        <h2>Utilidad por producto vendido</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Codigo</th>
+                    <th>Producto</th>
+                    <th>Unidades</th>
+                    <th>Vendido</th>
+                    <th>Costo prom. hist.</th>
+                    <th>Costo total</th>
+                    <th>Utilidad</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse($utilidadPorProducto as $fila)
+                    <tr>
+                        <td>{{ $fila->codigo ?? '-' }}</td>
+                        <td>{{ $fila->nombre ?? '-' }}</td>
+                        <td>{{ number_format((float) $fila->cantidad_unidades, 4) }}</td>
+                        <td>Bs {{ number_format((float) $fila->monto_vendido, 2) }}</td>
+                        <td>Bs {{ number_format((float) $fila->costo_unitario_promedio, 4) }}</td>
+                        <td>Bs {{ number_format((float) $fila->costo_total, 2) }}</td>
+                        <td>Bs {{ number_format((float) $fila->utilidad_total, 2) }}</td>
+                    </tr>
+                @empty
+                    <tr><td colspan="7">Sin datos.</td></tr>
                 @endforelse
             </tbody>
         </table>

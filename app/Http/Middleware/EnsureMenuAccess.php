@@ -34,6 +34,9 @@ class EnsureMenuAccess
         }
 
         $allowedPermissions = collect((array) $user->menu_permissions);
+        if (strtoupper((string) ($user->user_type ?? '')) === 'DISTRIBUIDOR') {
+            $allowedPermissions = $allowedPermissions->reject(fn ($permission) => $permission === 'rutas')->values();
+        }
         if ($allowedPermissions->contains('control_total')) {
             return $next($request);
         }
@@ -63,7 +66,6 @@ class EnsureMenuAccess
 
             str_starts_with($routeName, 'compras.compras.') => 'compras',
             str_starts_with($routeName, 'compras.solicitudes.') => 'compras_solicitudes',
-            str_starts_with($routeName, 'compras.proveedores.') => 'comercial_proveedores',
             str_starts_with($routeName, 'compras.devoluciones.') => 'compras',
 
             str_starts_with($routeName, 'ventas.ruta-clientes.') => 'ruta_clientes',
@@ -71,7 +73,6 @@ class EnsureMenuAccess
             str_starts_with($routeName, 'ventas.ruta-planificacion.') => 'ruta_planificacion',
             str_starts_with($routeName, 'ventas.ruta-cobranzas.') => 'ruta_cobranzas',
             str_starts_with($routeName, 'ventas.ruta.') => 'ventas_ruta',
-            str_starts_with($routeName, 'ventas.clientes.') => 'comercial_clientes',
             str_starts_with($routeName, 'ventas.devoluciones.') => 'ventas',
             str_starts_with($routeName, 'ventas.cobranzas.') => 'cobranzas',
             $routeName === 'reportes.ventas' || str_starts_with($routeName, 'reportes.ventas.') => 'tablero_ventas',

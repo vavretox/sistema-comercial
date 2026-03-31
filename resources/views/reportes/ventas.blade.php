@@ -1,6 +1,52 @@
 @extends('layouts.app')
 
 @section('content')
+<style>
+.page-actions-toolbar {
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-start;
+    gap:16px;
+    flex-wrap:wrap;
+}
+.page-actions-main {
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    align-items:center;
+}
+.page-actions-more {
+    position:relative;
+}
+.page-actions-more summary {
+    list-style:none;
+    cursor:pointer;
+}
+.page-actions-more summary::-webkit-details-marker {
+    display:none;
+}
+.page-actions-panel {
+    position:absolute;
+    right:0;
+    top:calc(100% + 8px);
+    min-width:240px;
+    padding:12px;
+    border:1px solid var(--line);
+    border-radius:14px;
+    background:linear-gradient(180deg, var(--card-1), var(--card-2));
+    box-shadow:var(--shadow);
+    display:grid;
+    gap:8px;
+    z-index:20;
+}
+
+.quick-filters {
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    margin-top:12px;
+}
+</style>
 <div class="stack-14 sales-report-page">
     <div class="card">
         <div class="page-header">
@@ -8,18 +54,24 @@
                 <h1>Tablero Comercial de Ventas</h1>
                 <div class="page-subtitle">Seguimiento de ventas, cobranzas, alertas operativas y metas por vendedor o ruta.</div>
             </div>
-            <div class="actions">
-                <a
-                    class="btn{{ $rangoCompleto ? '' : ' btn-disabled' }}"
-                    href="{{ $rangoCompleto ? route('reportes.ventas.exportar.xlsx', array_filter(['fecha_desde' => $fechaDesde, 'fecha_hasta' => $fechaHasta, 'vendedor_id' => $vendedorId ?: null, 'ruta_id' => $rutaId ?: null, 'tipo' => $tipoVenta ?: null, 'estado' => $estadoVenta ?: null, 'periodo_meta' => $periodoMeta])) : '#' }}"
-                    @if(! $rangoCompleto) style="pointer-events:none; opacity:.6;" title="Selecciona fecha desde y hasta para exportar." @endif
-                >Exportar Excel</a>
-                <a
-                    class="btn{{ $rangoCompleto ? '' : ' btn-disabled' }}"
-                    target="_blank"
-                    href="{{ $rangoCompleto ? route('reportes.ventas.exportar.pdf', array_filter(['fecha_desde' => $fechaDesde, 'fecha_hasta' => $fechaHasta, 'vendedor_id' => $vendedorId ?: null, 'ruta_id' => $rutaId ?: null, 'tipo' => $tipoVenta ?: null, 'estado' => $estadoVenta ?: null, 'periodo_meta' => $periodoMeta])) : '#' }}"
-                    @if(! $rangoCompleto) style="pointer-events:none; opacity:.6;" title="Selecciona fecha desde y hasta para exportar." @endif
-                >Exportar PDF</a>
+            <div class="page-actions-toolbar">
+                <div class="page-actions-main"></div>
+                <details class="page-actions-more">
+                    <summary class="btn">Mas acciones</summary>
+                    <div class="page-actions-panel">
+                        <a
+                            class="btn{{ $rangoCompleto ? '' : ' btn-disabled' }}"
+                            href="{{ $rangoCompleto ? route('reportes.ventas.exportar.xlsx', array_filter(['fecha_desde' => $fechaDesde, 'fecha_hasta' => $fechaHasta, 'vendedor_id' => $vendedorId ?: null, 'ruta_id' => $rutaId ?: null, 'tipo' => $tipoVenta ?: null, 'estado' => $estadoVenta ?: null, 'periodo_meta' => $periodoMeta])) : '#' }}"
+                            @if(! $rangoCompleto) style="pointer-events:none; opacity:.6;" title="Selecciona fecha desde y hasta para exportar." @endif
+                        >Exportar Excel</a>
+                        <a
+                            class="btn{{ $rangoCompleto ? '' : ' btn-disabled' }}"
+                            target="_blank"
+                            href="{{ $rangoCompleto ? route('reportes.ventas.exportar.pdf', array_filter(['fecha_desde' => $fechaDesde, 'fecha_hasta' => $fechaHasta, 'vendedor_id' => $vendedorId ?: null, 'ruta_id' => $rutaId ?: null, 'tipo' => $tipoVenta ?: null, 'estado' => $estadoVenta ?: null, 'periodo_meta' => $periodoMeta])) : '#' }}"
+                            @if(! $rangoCompleto) style="pointer-events:none; opacity:.6;" title="Selecciona fecha desde y hasta para exportar." @endif
+                        >Exportar PDF</a>
+                    </div>
+                </details>
             </div>
         </div>
 
@@ -76,9 +128,21 @@
                 <a class="btn" href="{{ route('reportes.ventas') }}">Limpiar</a>
             </div>
         </form>
+
+        <div class="quick-filters">
+            <a class="btn" href="{{ route('reportes.ventas', ['fecha_desde' => now()->toDateString(), 'fecha_hasta' => now()->toDateString()]) }}">Hoy</a>
+            <a class="btn" href="{{ route('reportes.ventas', ['fecha_desde' => now()->startOfMonth()->toDateString(), 'fecha_hasta' => now()->toDateString()]) }}">Mes actual</a>
+            <a class="btn" href="{{ route('reportes.ventas', ['fecha_desde' => now()->subDays(6)->toDateString(), 'fecha_hasta' => now()->toDateString()]) }}">Ultimos 7 dias</a>
+            <a class="btn" href="{{ route('reportes.ventas', ['fecha_desde' => now()->startOfMonth()->toDateString(), 'fecha_hasta' => now()->toDateString(), 'estado' => 'confirmada']) }}">Confirmadas</a>
+        </div>
     </div>
 
     @if($rangoCompleto)
+    <div class="card">
+        <strong>Guia rapida</strong>
+        <div class="help" style="margin-top:6px;">Empieza por el rango de fechas, luego revisa vendido, cobrado y saldo pendiente. Si el KPI ya responde tu pregunta, no necesitas bajar a todas las tablas.</div>
+    </div>
+
     <div class="grid sales-kpis">
         <div class="card summary-card">
             <span class="help">Vendido</span>
@@ -91,9 +155,9 @@
             <small>Incluye lineas bonificadas</small>
         </div>
         <div class="card summary-card">
-            <span class="help">Ganancia estimada</span>
-            <strong>Bs {{ number_format((float) ($kpis['ganancia_estimada'] ?? 0), 2) }}</strong>
-            <small>No incluye gastos fijos</small>
+            <span class="help">Utilidad bruta</span>
+            <strong>Bs {{ number_format((float) ($kpis['utilidad_bruta'] ?? $kpis['ganancia_estimada'] ?? 0), 2) }}</strong>
+            <small>Venta menos costo de ultima compra</small>
         </div>
         <div class="card summary-card">
             <span class="help">Margen</span>
@@ -432,6 +496,47 @@
     </div>
 
     <div class="grid sales-board">
+        <div class="card">
+            <div class="page-header" style="margin-bottom:10px;">
+                <div>
+                    <h2 style="margin:0;">Utilidad por producto vendido</h2>
+                    <div class="page-subtitle">Calculada con costo historico guardado en cada venta confirmada.</div>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Codigo</th>
+                            <th>Producto</th>
+                            <th>Unidades</th>
+                            <th>Vendido</th>
+                            <th>Costo prom. hist.</th>
+                            <th>Costo total</th>
+                            <th>Utilidad</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse($utilidadPorProducto as $fila)
+                            <tr>
+                                <td>{{ $fila->codigo ?? '-' }}</td>
+                                <td>{{ $fila->nombre ?? '-' }}</td>
+                                <td>{{ number_format((float) $fila->cantidad_unidades, 4) }}</td>
+                                <td>Bs {{ number_format((float) $fila->monto_vendido, 2) }}</td>
+                                <td>Bs {{ number_format((float) $fila->costo_unitario_promedio, 4) }}</td>
+                                <td>Bs {{ number_format((float) $fila->costo_total, 2) }}</td>
+                                <td>Bs {{ number_format((float) $fila->utilidad_total, 2) }}</td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="7">Sin ventas confirmadas por producto en ese rango.</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
         <div class="card">
             <div class="page-header" style="margin-bottom:10px;">
                 <div>

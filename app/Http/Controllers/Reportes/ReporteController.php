@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Reportes;
 
+use App\Http\Controllers\Concerns\InteractsWithSimpleSheets;
 use App\Http\Controllers\Controller;
 use App\Models\Compras\Compra;
 use App\Models\Compras\PagoProveedor;
@@ -17,6 +18,7 @@ use App\Models\Pedidos\Pedido;
 use App\Models\User;
 use App\Models\Ventas\Cliente;
 use App\Models\Ventas\Cobranza;
+use App\Models\Ventas\CobranzaManualCliente;
 use App\Models\Ventas\DetalleVenta;
 use App\Models\Ventas\MetaVenta;
 use App\Models\Ventas\RutaClienteProgramacion;
@@ -32,6 +34,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 class ReporteController extends Controller
 {
+    use InteractsWithSimpleSheets;
+
     public function index(Request $request): View
     {
         $tipos = [
@@ -193,6 +197,7 @@ class ReporteController extends Controller
         $files = $this->buildWorkbookFiles([
             'Resumen' => $this->ventasDashboardExportRows($data),
             'Detalle Ventas' => $this->ventasDashboardDetalleVentasRows($data),
+            'Utilidad Productos' => $this->ventasDashboardUtilidadProductosRows($data),
             'Rutas' => $this->ventasDashboardRutasRows($data),
             'Presentaciones' => $this->ventasDashboardPresentacionesRows($data),
         ]);
@@ -459,7 +464,12 @@ class ReporteController extends Controller
 
         [$metaAnio, $metaMes] = $this->resolverPeriodoMeta($periodoMeta);
         $periodoMeta = sprintf('%04d-%02d', $metaAnio, $metaMes);
-        $vendedores = User::query()->orderBy('name')->get(['id', 'name', 'first_name', 'last_name']);
+        $vendedores = User::query()
+            ->whereIn('user_type', ['VENDEDOR', 'DISTRIBUIDOR'])
+            ->orWhereIn('id', Venta::query()->select('vendedor_id')->whereNotNull('vendedor_id')->distinct())
+            ->orWhereIn('id', RutaVenta::query()->select('vendedor_id')->whereNotNull('vendedor_id')->distinct())
+            ->orderBy('name')
+            ->get(['id', 'name', 'first_name', 'last_name']);
         $rutas = RutaVenta::query()->with('vendedor:id,name,first_name,last_name')->orderBy('nombre')->get(['id', 'nombre', 'vendedor_id']);
 
         if (! $rangoCompleto) {
@@ -485,6 +495,7 @@ class ReporteController extends Controller
                 'rendimientoVendedores' => collect(),
                 'rendimientoRutas' => collect(),
                 'ventasRecientes' => collect(),
+                'utilidadPorProducto' => collect(),
                 'ventasPorPresentacion' => collect(),
                 'ventasPorDiaMax' => 1.0,
                 'metas' => collect(),
@@ -535,22 +546,14 @@ class ReporteController extends Controller
         $kpis['efectividad_cobro'] = $kpis['monto_confirmado'] > 0
             ? round(($kpis['monto_cobrado'] / $kpis['monto_confirmado']) * 100, 2)
             : 0.0;
-        $kpis['monto_costo_vendido'] = (float) abs((float) Kardex::query()
-            ->join('ventas', 'ventas.id', '=', 'kardex.documento_id')
-            ->leftJoin('clientes', 'clientes.id', '=', 'ventas.cliente_id')
-            ->where('kardex.tipo', 'OUT')
-            ->where('kardex.documento_tipo', 'venta')
-            ->where('ventas.estado', 'confirmada')
-            ->when($fechaDesde !== '', fn ($query) => $query->whereDate('ventas.fecha', '>=', $fechaDesde))
-            ->when($fechaHasta !== '', fn ($query) => $query->whereDate('ventas.fecha', '<=', $fechaHasta))
-            ->when($vendedorId > 0, fn ($query) => $query->where('ventas.vendedor_id', $vendedorId))
-            ->when(in_array($tipoVenta, ['contado', 'credito'], true), fn ($query) => $query->where('ventas.tipo', $tipoVenta))
-            ->when(in_array($estadoVenta, ['borrador', 'confirmada', 'anulada'], true), fn ($query) => $query->where('ventas.estado', $estadoVenta))
-            ->when($rutaId > 0, fn ($query) => $query->where('clientes.ruta_venta_id', $rutaId))
-            ->sum('kardex.costo_total'));
-        $kpis['ganancia_estimada'] = round($kpis['monto_confirmado'] - $kpis['monto_costo_vendido'], 2);
+        $kpis['monto_costo_vendido'] = (float) (clone $ventasConfirmadas)
+            ->join('detalle_ventas', 'detalle_ventas.venta_id', '=', 'ventas.id')
+            ->leftJoin('productos', 'productos.id', '=', 'detalle_ventas.producto_id')
+            ->sum(DB::raw('COALESCE(detalle_ventas.costo_total_historico, detalle_ventas.cantidad * COALESCE(productos.precio_compra, 0))'));
+        $kpis['utilidad_bruta'] = round($kpis['monto_confirmado'] - $kpis['monto_costo_vendido'], 2);
+        $kpis['ganancia_estimada'] = $kpis['utilidad_bruta'];
         $kpis['margen_ganancia'] = $kpis['monto_confirmado'] > 0
-            ? round(($kpis['ganancia_estimada'] / $kpis['monto_confirmado']) * 100, 2)
+            ? round(($kpis['utilidad_bruta'] / $kpis['monto_confirmado']) * 100, 2)
             : 0.0;
         $comparativo = $this->buildComparativoMensual($request, $tipoVenta, $estadoVenta);
 
@@ -597,6 +600,34 @@ class ReporteController extends Controller
             ->orderByDesc('monto_total')
             ->get();
 
+        $utilidadPorProducto = DetalleVenta::query()
+            ->join('ventas', 'ventas.id', '=', 'detalle_ventas.venta_id')
+            ->leftJoin('productos', 'productos.id', '=', 'detalle_ventas.producto_id')
+            ->leftJoin('clientes', 'clientes.id', '=', 'ventas.cliente_id')
+            ->when($fechaDesde !== '', fn ($query) => $query->whereDate('ventas.fecha', '>=', $fechaDesde))
+            ->when($fechaHasta !== '', fn ($query) => $query->whereDate('ventas.fecha', '<=', $fechaHasta))
+            ->when($vendedorId > 0, fn ($query) => $query->where('ventas.vendedor_id', $vendedorId))
+            ->when(in_array($tipoVenta, ['contado', 'credito'], true), fn ($query) => $query->where('ventas.tipo', $tipoVenta))
+            ->when($rutaId > 0, fn ($query) => $query->where('clientes.ruta_venta_id', $rutaId))
+            ->where('ventas.estado', 'confirmada')
+            ->selectRaw("
+                detalle_ventas.producto_id,
+                productos.codigo as codigo,
+                productos.nombre,
+                SUM(COALESCE(detalle_ventas.cantidad, 0)) as cantidad_unidades,
+                SUM(COALESCE(detalle_ventas.subtotal, 0)) as monto_vendido,
+                CASE
+                    WHEN SUM(COALESCE(detalle_ventas.cantidad, 0)) > 0
+                    THEN SUM(COALESCE(detalle_ventas.costo_total_historico, COALESCE(detalle_ventas.cantidad, 0) * COALESCE(productos.precio_compra, 0))) / SUM(COALESCE(detalle_ventas.cantidad, 0))
+                    ELSE 0
+                END as costo_unitario_promedio,
+                SUM(COALESCE(detalle_ventas.costo_total_historico, COALESCE(detalle_ventas.cantidad, 0) * COALESCE(productos.precio_compra, 0))) as costo_total,
+                SUM(COALESCE(detalle_ventas.subtotal, 0) - COALESCE(detalle_ventas.costo_total_historico, COALESCE(detalle_ventas.cantidad, 0) * COALESCE(productos.precio_compra, 0))) as utilidad_total
+            ")
+            ->groupBy('detalle_ventas.producto_id', 'productos.codigo', 'productos.nombre')
+            ->orderByDesc('utilidad_total')
+            ->get();
+
         $alertas = [
             'borradores_antiguos' => Venta::query()
                 ->where('estado', 'borrador')
@@ -624,6 +655,10 @@ class ReporteController extends Controller
                     fn ($join) => $join->on('dv.cliente_id', '=', 'clientes.id')
                 )
                 ->when($rutaId > 0, fn ($query) => $query->where('clientes.ruta_venta_id', $rutaId))
+                ->where(function ($query) {
+                    $query->whereNull('clientes.credito_sin_limite')
+                        ->orWhere('clientes.credito_sin_limite', false);
+                })
                 ->whereRaw('COALESCE(clientes.limite_credito, 0) > 0')
                 ->whereRaw('COALESCE(dv.deuda_total, 0) > clientes.limite_credito')
                 ->count(),
@@ -661,7 +696,7 @@ class ReporteController extends Controller
             $visitasQuery = RutaClienteProgramacion::query()
                 ->whereDate('programado_para', '>=', $desde)
                 ->whereDate('programado_para', '<=', $hasta)
-                ->where('estado', 'cumplida');
+                ->where('estado', RutaClienteProgramacion::STATUS_REALIZADA);
 
             if ($meta->scope_type === 'vendedor' && $meta->user_id) {
                 $ventasQuery->where('vendedor_id', $meta->user_id);
@@ -722,6 +757,7 @@ class ReporteController extends Controller
             'ventasPorDia' => $ventasPorDia,
             'rendimientoVendedores' => $rendimientoVendedores,
             'rendimientoRutas' => $rendimientoRutas,
+            'utilidadPorProducto' => $utilidadPorProducto,
             'ventasPorPresentacion' => $ventasPorPresentacion,
             'ventasRecientes' => $ventasRecientes,
             'ventasPorDiaMax' => $ventasPorDiaMax,
@@ -808,7 +844,7 @@ class ReporteController extends Controller
             ->limit(12)
             ->get([
                 'productos.nombre as producto',
-                'productos.sku',
+                DB::raw('productos.codigo as codigo'),
                 'almacenes.nombre as almacen',
                 'stock_almacenes.stock_actual',
                 'productos.stock_minimo',
@@ -847,13 +883,13 @@ class ReporteController extends Controller
             ->limit(12)
             ->get([
                 'productos.nombre',
-                'productos.sku',
+                DB::raw('productos.codigo as codigo'),
                 DB::raw('COALESCE(sx.stock_total, 0) as stock_total'),
                 'km.ultima_fecha',
             ]);
 
         $proximosVencer = Lote::query()
-            ->with(['producto:id,nombre,sku', 'almacen:id,nombre'])
+            ->with(['producto:id,nombre,codigo', 'almacen:id,nombre'])
             ->whereNotNull('fecha_vencimiento')
             ->whereDate('fecha_vencimiento', '>=', now()->toDateString())
             ->whereDate('fecha_vencimiento', '<=', now()->addDays($diasVencimiento)->toDateString())
@@ -888,22 +924,46 @@ class ReporteController extends Controller
     {
         $fechaDesde = trim((string) $request->query('fecha_desde', now()->startOfMonth()->toDateString()));
         $fechaHasta = trim((string) $request->query('fecha_hasta', now()->toDateString()));
+        $cajaId = (int) $request->query('caja_id', 0);
 
         $movimientos = DB::table('movimientos_caja')
             ->join('cajas', 'cajas.id', '=', 'movimientos_caja.caja_id')
             ->leftJoin('users', 'users.id', '=', 'cajas.usuario_id')
+            ->when($cajaId > 0, fn ($query) => $query->where('movimientos_caja.caja_id', $cajaId))
             ->when($fechaDesde !== '', fn ($query) => $query->whereDate('movimientos_caja.created_at', '>=', $fechaDesde))
             ->when($fechaHasta !== '', fn ($query) => $query->whereDate('movimientos_caja.created_at', '<=', $fechaHasta));
 
         $arqueos = DB::table('arqueos')
             ->join('cajas', 'cajas.id', '=', 'arqueos.caja_id')
             ->leftJoin('users', 'users.id', '=', 'cajas.usuario_id')
+            ->when($cajaId > 0, fn ($query) => $query->where('arqueos.caja_id', $cajaId))
             ->when($fechaDesde !== '', fn ($query) => $query->whereDate('arqueos.fecha', '>=', $fechaDesde))
             ->when($fechaHasta !== '', fn ($query) => $query->whereDate('arqueos.fecha', '<=', $fechaHasta));
 
         $cobranzas = Cobranza::query()
             ->when($fechaDesde !== '', fn ($query) => $query->whereDate('fecha', '>=', $fechaDesde))
-            ->when($fechaHasta !== '', fn ($query) => $query->whereDate('fecha', '<=', $fechaHasta));
+            ->when($fechaHasta !== '', fn ($query) => $query->whereDate('fecha', '<=', $fechaHasta))
+            ->when($cajaId > 0, fn ($query) => $query->whereHas('venta', fn ($ventaQuery) => $ventaQuery->where('caja_id', $cajaId)));
+
+        $cobranzasManual = CobranzaManualCliente::query()
+            ->when($fechaDesde !== '', fn ($query) => $query->whereDate('fecha', '>=', $fechaDesde))
+            ->when($fechaHasta !== '', fn ($query) => $query->whereDate('fecha', '<=', $fechaHasta))
+            ->when($cajaId > 0, function ($query) use ($cajaId) {
+                $query->whereExists(function ($sub) use ($cajaId) {
+                    $sub->selectRaw('1')
+                        ->from('movimientos_caja')
+                        ->whereColumn('movimientos_caja.created_by', 'cobranzas_manual_cliente.created_by')
+                        ->where('movimientos_caja.caja_id', $cajaId)
+                        ->whereColumn('movimientos_caja.created_at', 'cobranzas_manual_cliente.created_at');
+                });
+            });
+
+        $ventasContado = Venta::query()
+            ->where('estado', 'confirmada')
+            ->where('tipo', 'contado')
+            ->when($fechaDesde !== '', fn ($query) => $query->whereDate('fecha', '>=', $fechaDesde))
+            ->when($fechaHasta !== '', fn ($query) => $query->whereDate('fecha', '<=', $fechaHasta))
+            ->when($cajaId > 0, fn ($query) => $query->where('caja_id', $cajaId));
 
         $resumen = [
             'cajas_abiertas' => (int) DB::table('cajas')->where('estado', 'abierta')->count(),
@@ -911,7 +971,9 @@ class ReporteController extends Controller
             'ingresos' => (float) (clone $movimientos)->where('movimientos_caja.tipo', 'ingreso')->sum('movimientos_caja.monto'),
             'egresos' => (float) (clone $movimientos)->where('movimientos_caja.tipo', 'egreso')->sum('movimientos_caja.monto'),
             'diferencia_absoluta' => (float) abs((float) (clone $arqueos)->sum('arqueos.diferencia')),
-            'cobrado' => (float) (clone $cobranzas)->sum('monto'),
+            'cobrado' => (float) (clone $cobranzas)->sum('monto')
+                + (float) (clone $cobranzasManual)->sum('monto')
+                + (float) (clone $ventasContado)->sum('total'),
         ];
 
         $movimientosPorTipo = (clone $movimientos)
@@ -920,10 +982,26 @@ class ReporteController extends Controller
             ->get();
 
         $cobrosPorMetodo = (clone $cobranzas)
-            ->selectRaw("COALESCE(metodo, 'SIN_METODO') as metodo, SUM(monto) as monto_total, COUNT(*) as cantidad")
+            ->get(['metodo', 'monto'])
+            ->map(fn ($fila) => ['metodo' => (string) ($fila->metodo ?: 'SIN_METODO'), 'monto' => (float) $fila->monto])
+            ->concat(
+                (clone $cobranzasManual)
+                    ->get(['metodo', 'monto'])
+                    ->map(fn ($fila) => ['metodo' => (string) ($fila->metodo ?: 'SIN_METODO'), 'monto' => (float) $fila->monto])
+            )
+            ->concat(
+                (clone $ventasContado)
+                    ->get(['metodo_pago', 'total'])
+                    ->map(fn ($fila) => ['metodo' => (string) ($fila->metodo_pago ?: 'EFECTIVO'), 'monto' => (float) $fila->total])
+            )
             ->groupBy('metodo')
-            ->orderByDesc('monto_total')
-            ->get();
+            ->map(fn ($items, $metodo) => (object) [
+                'metodo' => $metodo,
+                'cantidad' => (int) $items->count(),
+                'monto_total' => (float) $items->sum('monto'),
+            ])
+            ->sortByDesc('monto_total')
+            ->values();
 
         $arqueosRecientes = (clone $arqueos)
             ->select([
@@ -952,14 +1030,20 @@ class ReporteController extends Controller
             ->limit(20)
             ->get();
 
+        $cajas = DB::table('cajas')
+            ->orderBy('nombre')
+            ->get(['id', 'nombre']);
+
         return view('reportes.caja', compact(
             'fechaDesde',
             'fechaHasta',
+            'cajaId',
             'resumen',
             'movimientosPorTipo',
             'cobrosPorMetodo',
             'arqueosRecientes',
-            'movimientosRecientes'
+            'movimientosRecientes',
+            'cajas'
         ));
     }
 
@@ -1067,7 +1151,12 @@ class ReporteController extends Controller
             'fechaDesde' => $fechaDesde,
             'fechaHasta' => $fechaHasta,
             'rutas' => RutaVenta::query()->orderBy('nombre')->get(['id', 'nombre']),
-            'vendedores' => User::query()->orderBy('name')->get(['id', 'name', 'first_name', 'last_name']),
+            'vendedores' => User::query()
+                ->whereIn('user_type', ['VENDEDOR', 'DISTRIBUIDOR'])
+                ->orWhereIn('id', Venta::query()->select('vendedor_id')->whereNotNull('vendedor_id')->distinct())
+                ->orWhereIn('id', RutaVenta::query()->select('vendedor_id')->whereNotNull('vendedor_id')->distinct())
+                ->orderBy('name')
+                ->get(['id', 'name', 'first_name', 'last_name']),
             'resumen' => $resumen,
             'aging' => $aging,
             'topDeudores' => $topDeudores,
@@ -1250,7 +1339,7 @@ class ReporteController extends Controller
             ->leftJoin('unidades_medida', 'unidades_medida.id', '=', 'productos.unidad_medida_id')
             ->orderBy('productos.nombre')
             ->get([
-                'productos.sku',
+                DB::raw('productos.codigo as codigo'),
                 'productos.nombre',
                 'categorias.nombre as categoria',
                 'unidades_medida.abreviatura as unidad',
@@ -1259,7 +1348,7 @@ class ReporteController extends Controller
                 'productos.precio_venta_minorista',
             ])
             ->map(fn ($r) => [
-                (string) $r->sku,
+                (string) ($r->codigo ?? '-'),
                 (string) $r->nombre,
                 (string) ($r->categoria ?? '-'),
                 (string) ($r->unidad ?? '-'),
@@ -1268,7 +1357,7 @@ class ReporteController extends Controller
                 number_format((float) $r->precio_venta_minorista, 2, '.', ''),
             ])->all();
 
-        return ['Inventario', ['SKU', 'PRODUCTO', 'CATEGORIA', 'UNIDAD', 'STOCK_ACTUAL', 'PRECIO_COMPRA', 'PRECIO_VENTA'], $rows];
+        return ['Inventario', ['CODIGO', 'PRODUCTO', 'CATEGORIA', 'UNIDAD', 'STOCK_ACTUAL', 'PRECIO_COMPRA', 'PRECIO_VENTA'], $rows];
     }
 
     private function resolveDataset(string $tipo): array
@@ -1732,7 +1821,7 @@ class ReporteController extends Controller
             'modulo' => ['modulo', 'module'],
             'dataset' => ['dataset', 'reporte'],
             'cliente' => ['cliente', 'razon_social', 'company_name'],
-            'producto' => ['producto', 'nombre', 'sku'],
+            'producto' => ['producto', 'nombre', 'codigo'],
             'proveedor' => ['proveedor', 'nombre'],
             'ruta' => ['ruta', 'ruta_nombre'],
             'vendedor' => ['vendedor', 'usuario'],
@@ -2140,7 +2229,7 @@ class ReporteController extends Controller
             ['METRICA', 'VALOR'],
             ['Monto confirmado', number_format((float) ($data['kpis']['monto_confirmado'] ?? 0), 2, '.', '')],
             ['Costo productos vendidos', number_format((float) ($data['kpis']['monto_costo_vendido'] ?? 0), 2, '.', '')],
-            ['Ganancia estimada', number_format((float) ($data['kpis']['ganancia_estimada'] ?? 0), 2, '.', '')],
+            ['Utilidad bruta', number_format((float) ($data['kpis']['utilidad_bruta'] ?? $data['kpis']['ganancia_estimada'] ?? 0), 2, '.', '')],
             ['Margen ganancia %', number_format((float) ($data['kpis']['margen_ganancia'] ?? 0), 2, '.', '')],
             ['Ventas confirmadas', (string) (int) ($data['kpis']['ventas_confirmadas'] ?? 0)],
             ['Monto cobrado', number_format((float) ($data['kpis']['monto_cobrado'] ?? 0), 2, '.', '')],
@@ -2256,6 +2345,27 @@ class ReporteController extends Controller
                 number_format((float) $fila->bonificacion_presentacion_total, 4, '.', ''),
                 number_format((float) $fila->bonificacion_unidades_total, 4, '.', ''),
                 number_format((float) $fila->monto_total, 2, '.', ''),
+            ];
+        }
+
+        return $rows;
+    }
+
+    private function ventasDashboardUtilidadProductosRows(array $data): array
+    {
+        $rows = [[
+            'CODIGO', 'PRODUCTO', 'CANTIDAD_UNIDADES', 'MONTO_VENDIDO', 'COSTO_UNITARIO_PROMEDIO', 'COSTO_TOTAL', 'UTILIDAD_BRUTA',
+        ]];
+
+        foreach ($data['utilidadPorProducto'] as $fila) {
+            $rows[] = [
+                (string) ($fila->codigo ?? ''),
+                (string) ($fila->nombre ?? ''),
+                number_format((float) $fila->cantidad_unidades, 4, '.', ''),
+                number_format((float) $fila->monto_vendido, 2, '.', ''),
+                number_format((float) $fila->costo_unitario_promedio, 4, '.', ''),
+                number_format((float) $fila->costo_total, 2, '.', ''),
+                number_format((float) $fila->utilidad_total, 2, '.', ''),
             ];
         }
 
@@ -2384,7 +2494,7 @@ class ReporteController extends Controller
             ->leftJoin('unidades_medida', 'unidades_medida.id', '=', 'productos.unidad_medida_id')
             ->orderBy('productos.nombre')
             ->get([
-                'productos.sku',
+                DB::raw('productos.codigo as codigo'),
                 'productos.nombre',
                 'categorias.nombre as categoria',
                 'marcas.nombre as marca',
@@ -2394,7 +2504,7 @@ class ReporteController extends Controller
                 'productos.estado',
             ])
             ->map(fn ($r) => [
-                (string) $r->sku,
+                (string) ($r->codigo ?? '-'),
                 (string) $r->nombre,
                 (string) ($r->categoria ?? '-'),
                 (string) ($r->marca ?? '-'),
@@ -2404,7 +2514,7 @@ class ReporteController extends Controller
                 (string) $r->estado,
             ])->all();
 
-        return ['Productos', ['SKU', 'NOMBRE', 'CATEGORIA', 'MARCA', 'UNIDAD', 'PRECIO_COMPRA', 'PRECIO_VENTA', 'ESTADO'], $rows];
+        return ['Productos', ['CODIGO', 'NOMBRE', 'CATEGORIA', 'MARCA', 'UNIDAD', 'PRECIO_COMPRA', 'PRECIO_VENTA', 'ESTADO'], $rows];
     }
 
     private function datasetKardex(): array
@@ -2417,7 +2527,7 @@ class ReporteController extends Controller
             ->get([
                 'kardex.fecha',
                 'almacenes.nombre as almacen',
-                'productos.sku',
+                DB::raw('productos.codigo as codigo'),
                 'productos.nombre as producto',
                 'kardex.tipo',
                 'kardex.documento_tipo',
@@ -2429,7 +2539,7 @@ class ReporteController extends Controller
             ->map(fn ($r) => [
                 (string) $this->formatDateSafe($r->fecha, 'Y-m-d H:i'),
                 (string) ($r->almacen ?? '-'),
-                (string) ($r->sku ?? '-'),
+                (string) ($r->codigo ?? '-'),
                 (string) ($r->producto ?? '-'),
                 (string) $r->tipo,
                 (string) ($r->documento_tipo ?? ''),
@@ -2439,7 +2549,7 @@ class ReporteController extends Controller
                 (string) ($r->observacion ?? ''),
             ])->all();
 
-        return ['Kardex', ['FECHA', 'ALMACEN', 'SKU', 'PRODUCTO', 'TIPO', 'DOCUMENTO_TIPO', 'DOCUMENTO_ID', 'CANTIDAD', 'STOCK_NUEVO', 'OBSERVACION'], $rows];
+        return ['Kardex', ['FECHA', 'ALMACEN', 'CODIGO', 'PRODUCTO', 'TIPO', 'DOCUMENTO_TIPO', 'DOCUMENTO_ID', 'CANTIDAD', 'STOCK_NUEVO', 'OBSERVACION'], $rows];
     }
 
     private function datasetCompras(): array
@@ -2887,35 +2997,6 @@ class ReporteController extends Controller
         return null;
     }
 
-    private function buildXlsxSheetXml(array $rows): string
-    {
-        $rowCount = count($rows);
-        $colCount = 0;
-        foreach ($rows as $row) {
-            $colCount = max($colCount, count($row));
-        }
-        $lastCell = $this->columnLetter(max(1, $colCount)) . max(1, $rowCount);
-
-        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<dimension ref="A1:' . $lastCell . '"/>'
-            . '<sheetViews><sheetView workbookViewId="0"/></sheetViews>'
-            . '<sheetFormatPr defaultRowHeight="15"/>'
-            . '<sheetData>';
-        foreach ($rows as $rIndex => $row) {
-            $r = $rIndex + 1;
-            $xml .= '<row r="' . $r . '">';
-            foreach ($row as $cIndex => $value) {
-                $c = $cIndex + 1;
-                $cellRef = $this->columnLetter($c) . $r;
-                $safe = htmlspecialchars((string) $value, ENT_XML1 | ENT_COMPAT, 'UTF-8');
-                $xml .= '<c r="' . $cellRef . '" t="inlineStr"><is><t>' . $safe . '</t></is></c>';
-            }
-            $xml .= '</row>';
-        }
-        return $xml . '</sheetData></worksheet>';
-    }
-
     private function buildWorkbookFiles(array $sheets): array
     {
         $contentTypes = [
@@ -2974,42 +3055,6 @@ class ReporteController extends Controller
         return $files;
     }
 
-    private function columnLetter(int $index): string
-    {
-        $letter = '';
-        while ($index > 0) {
-            $mod = ($index - 1) % 26;
-            $letter = chr(65 + $mod) . $letter;
-            $index = intdiv($index - 1, 26);
-        }
-        return $letter;
-    }
-
-    private function buildZipWithoutExtension(array $files): string
-    {
-        $offset = 0;
-        $localParts = '';
-        $centralParts = '';
-        [$dosTime, $dosDate] = $this->dosDateTime();
-
-        foreach ($files as $name => $content) {
-            $name = str_replace('\\', '/', (string) $name);
-            $content = (string) $content;
-            $crc = crc32($content);
-            $size = strlen($content);
-            $localHeader = pack('VvvvvvVVVvv', 0x04034b50, 20, 0, 0, $dosTime, $dosDate, $crc, $size, $size, strlen($name), 0);
-            $localParts .= $localHeader . $name . $content;
-
-            $centralHeader = pack('VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 20, 0, 0, $dosTime, $dosDate, $crc, $size, $size, strlen($name), 0, 0, 0, 0, 0, $offset);
-            $centralParts .= $centralHeader . $name;
-            $offset += strlen($localHeader) + strlen($name) + $size;
-        }
-
-        $centralSize = strlen($centralParts);
-        $end = pack('VvvvvVVv', 0x06054b50, 0, 0, count($files), count($files), $centralSize, $offset, 0);
-        return $localParts . $centralParts . $end;
-    }
-
     private function formatDateSafe(mixed $value, string $format): string
     {
         if ($value === null || $value === '') {
@@ -3035,20 +3080,10 @@ class ReporteController extends Controller
         }
     }
 
-    private function dosDateTime(): array
-    {
-        $dt = now();
-        $year = max(1980, (int) $dt->format('Y'));
-        $month = (int) $dt->format('n');
-        $day = (int) $dt->format('j');
-        $hour = (int) $dt->format('G');
-        $minute = (int) $dt->format('i');
-        $second = (int) $dt->format('s');
-        $dosTime = ($hour << 11) | ($minute << 5) | intdiv($second, 2);
-        $dosDate = (($year - 1980) << 9) | ($month << 5) | $day;
-        return [$dosTime, $dosDate];
-    }
 }
+
+
+
 
 
 

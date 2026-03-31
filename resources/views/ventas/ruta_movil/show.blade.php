@@ -34,6 +34,10 @@
             <div><span>Cliente</span><strong>{{ $venta->cliente?->nombre ?? '-' }}</strong></div>
             <div><span>Almacen</span><strong>{{ $venta->almacen?->nombre ?? '-' }}</strong></div>
             <div><span>Tipo</span><strong>{{ strtoupper((string) $venta->tipo) }}</strong></div>
+            @if($venta->tipo === 'contado')
+                <div><span>Metodo de pago</span><strong>{{ strtoupper((string) ($venta->metodo_pago ?: 'EFECTIVO')) }}</strong></div>
+                <div><span>Cuenta de cobro</span><strong>{{ $venta->cuentaCobro?->nombre ?? 'No aplica' }}</strong></div>
+            @endif
             <div><span>Cobrado</span><strong>Bs {{ number_format((float) $venta->monto_pagado, 2) }}</strong></div>
             <div><span>Saldo</span><strong>Bs {{ number_format((float) $venta->saldo, 2) }}</strong></div>
             <div><span>Descuento</span><strong>Bs {{ number_format((float) $venta->descuento, 2) }}</strong></div>
@@ -48,7 +52,7 @@
                     <div class="mobile-item-head">
                         <div>
                             <strong>{{ $detalle->producto?->nombre ?? ('#' . $detalle->producto_id) }}</strong>
-                            <div class="help">SKU: {{ $detalle->producto?->sku ?? '-' }}</div>
+                            <div class="help">Codigo: {{ $detalle->producto?->codigo ?? '-' }}</div>
                             <div class="help">Presentacion: {{ $detalle->presentacion_nombre ?? $detalle->presentacion?->nombre ?? ($detalle->producto?->unidadMedida?->abreviatura ?? 'UND') }}</div>
                             @if($detalle->es_bonificacion)
                                 <div class="help">Bonificacion</div>

@@ -96,6 +96,25 @@ class DevolucionVentaFlowTest extends TestCase
         ]);
     }
 
+    public function test_usuario_con_menu_ventas_puede_abrir_indice_de_devoluciones_sin_permiso_especifico(): void
+    {
+        $usuario = User::query()->create([
+            'name' => 'Ventas Menu',
+            'email' => 'ventas.menu@example.com',
+            'password' => Hash::make('secret'),
+            'user_type' => 'VENDEDOR',
+            'status' => 'activo',
+            'menu_permissions' => ['ventas'],
+            'force_password_change' => false,
+        ]);
+
+        $this->actingAs($usuario);
+
+        $response = $this->get(route('ventas.devoluciones.index'));
+
+        $response->assertOk();
+    }
+
     public function test_contado_sin_caja_abierta_no_permite_devolucion_con_dinero_a_favor_cliente(): void
     {
         [$venta, $producto] = $this->crearVentaBase(
@@ -225,7 +244,7 @@ class DevolucionVentaFlowTest extends TestCase
         ]);
 
         $producto = Producto::query()->create([
-            'sku' => 'SKU-' . uniqid(),
+            'codigo' => 'COD-' . uniqid(),
             'nombre' => 'Producto Test',
             'categoria_id' => (int) $categoria->id,
             'marca_id' => null,
@@ -284,4 +303,5 @@ class DevolucionVentaFlowTest extends TestCase
         return [$venta, $producto];
     }
 }
+
 

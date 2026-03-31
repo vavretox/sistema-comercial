@@ -12,9 +12,14 @@ class DatabaseSeeder extends Seeder
             RolesPermisosSeeder::class,
             PlanCuentasSeeder::class,
             ConfiguracionSeeder::class,
-            AdminUserSeeder::class,
-            DatosEjemploSeeder::class,
-            RutaPlanificacionDemoSeeder::class,
+            UsuariosBaseSeeder::class,
         ]);
+
+        if (app()->environment(['local', 'testing'])) {
+            $this->call([
+                DatosEjemploSeeder::class,
+                RutaPlanificacionDemoSeeder::class,
+            ]);
+        }
     }
 }

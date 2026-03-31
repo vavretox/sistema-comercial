@@ -9,6 +9,33 @@
             ? number_format((((float) ($ventaEdit->impuesto ?? 0)) / $baseVentaRuta) * 100, 2, '.', '')
             : '13'
     );
+    $productosRutaJson = $productos->map(function ($p) {
+        return [
+            'id' => $p->id,
+            'codigo' => (string) $p->codigo,
+            'nombre' => (string) $p->nombre,
+            'precio' => number_format((float) $p->precio_venta_minorista, 4, '.', ''),
+            'presentaciones' => collect($p->presentaciones ?? [])->map(function ($pr) {
+                return [
+                    'id' => (int) $pr->id,
+                    'nombre' => (string) $pr->nombre,
+                    'factor' => (float) $pr->factor_unidades,
+                    'precio' => number_format((float) ($pr->precio_venta_referencia ?? 0), 4, '.', ''),
+                ];
+            })->values()->all(),
+        ];
+    })->values();
+    $itemsInicialesRuta = collect(old('items', isset($ventaEdit) ? $ventaEdit->detalles->map(function ($detalle) {
+        return [
+            'producto_id' => $detalle->producto_id,
+            'presentacion_id' => $detalle->presentacion_id,
+            'presentacion_nombre' => $detalle->presentacion_nombre ?? $detalle->presentacion?->nombre,
+            'cantidad' => number_format((float) ($detalle->cantidad_presentacion ?? $detalle->cantidad), 4, '.', ''),
+            'precio_unitario' => number_format((float) ($detalle->precio_unitario_presentacion ?? $detalle->precio_unitario), 4, '.', ''),
+            'descuento' => number_format((float) $detalle->descuento, 2, '.', ''),
+            'es_bonificacion' => (bool) ($detalle->es_bonificacion ?? false),
+        ];
+    })->values()->all() : []))->values();
 @endphp
 <div class="mobile-sale-shell">
     <div class="mobile-sale-topbar">
@@ -28,7 +55,7 @@
         </div>
         <div class="mobile-pills">
             <span class="badge badge-ok-soft">Deuda Bs {{ number_format((float) $deudaActual, 2) }}</span>
-            <span class="badge badge-warn">Limite Bs {{ number_format((float) ($cliente->limite_credito ?? 0), 2) }}</span>
+            <span class="badge badge-warn">{{ ($cliente->credito_sin_limite ?? false) ? 'Sin limite de credito' : ('Limite Bs ' . number_format((float) ($cliente->limite_credito ?? 0), 2)) }}</span>
         </div>
     </section>
 
@@ -62,6 +89,32 @@
                     </select>
                 </label>
             </div>
+            <div class="mobile-inline-card" id="sale-payment-wrap">
+                <div class="mobile-inline-card-title">Pago contado</div>
+                <div class="mobile-grid">
+                    <label class="field">
+                        <span>Metodo de pago</span>
+                        <select name="metodo_pago" id="sale-payment-method">
+                            @php($metodoPagoActual = strtoupper((string) old('metodo_pago', $ventaEdit->metodo_pago ?? 'EFECTIVO')))
+                            <option value="EFECTIVO" @selected($metodoPagoActual === 'EFECTIVO')>Efectivo</option>
+                            <option value="QR" @selected($metodoPagoActual === 'QR')>QR</option>
+                            <option value="TRANSFERENCIA" @selected($metodoPagoActual === 'TRANSFERENCIA')>Transferencia</option>
+                            <option value="DEPOSITO" @selected($metodoPagoActual === 'DEPOSITO')>Deposito</option>
+                            <option value="TARJETA" @selected($metodoPagoActual === 'TARJETA')>Tarjeta</option>
+                        </select>
+                    </label>
+                    <label class="field mobile-grid-wide" id="sale-payment-account-wrap">
+                        <span>Cuenta de cobro</span>
+                        <select name="cuenta_cobro_id" id="sale-payment-account">
+                            <option value="">Seleccione una cuenta</option>
+                            @foreach($cuentasCobro as $cuenta)
+                                <option value="{{ $cuenta->id }}" @selected((int) old('cuenta_cobro_id', $ventaEdit->cuenta_cobro_id ?? 0) === (int) $cuenta->id)>{{ $cuenta->nombre }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                </div>
+                <div class="help">Usa cuenta de cobro cuando el pago sea por QR, transferencia o deposito.</div>
+            </div>
             <label class="field">
                 <span>Observacion</span>
                 <input name="observacion" value="{{ old('observacion', isset($ventaEdit) ? trim((string) preg_replace('/^VENTA_RUTA[^|]*\|?/', '', (string) ($ventaEdit->observacion ?? ''))) : '') }}" placeholder="Nota corta de la visita">
@@ -73,7 +126,7 @@
             <div class="mobile-grid mobile-grid-products">
                 <label class="field mobile-grid-wide">
                     <span>Producto</span>
-                    <input id="picker-search" type="text" placeholder="Buscar por SKU o nombre">
+                    <input id="picker-search" type="text" placeholder="Buscar por codigo o nombre">
                     <input id="picker-producto" type="hidden">
                     <div class="mobile-search-results" id="picker-results"></div>
                 </label>
@@ -142,7 +195,7 @@
         <div class="mobile-item-head">
             <div>
                 <strong data-role="name"></strong>
-                <div class="help" data-role="sku"></div>
+                <div class="help" data-role="codigo"></div>
             </div>
             <button type="button" class="btn btn-danger" data-role="remove">Quitar</button>
         </div>
@@ -174,36 +227,6 @@
         </div>
     </article>
 </template>
-
-@php
-    $productosRutaJson = $productos->map(function ($p) {
-        return [
-            'id' => $p->id,
-            'sku' => (string) $p->sku,
-            'nombre' => (string) $p->nombre,
-            'precio' => number_format((float) $p->precio_venta_minorista, 4, '.', ''),
-            'presentaciones' => collect($p->presentaciones ?? [])->map(function ($pr) use ($p) {
-                return [
-                    'id' => (int) $pr->id,
-                    'nombre' => (string) $pr->nombre,
-                    'factor' => (float) $pr->factor_unidades,
-                    'precio' => number_format((float) ($pr->precio_venta_referencia ?? $p->precio_venta_minorista ?? 0), 4, '.', ''),
-                ];
-            })->values()->all(),
-        ];
-    })->values();
-    $itemsInicialesRuta = collect(old('items', isset($ventaEdit) ? $ventaEdit->detalles->map(function ($detalle) {
-        return [
-            'producto_id' => $detalle->producto_id,
-            'presentacion_id' => $detalle->presentacion_id,
-            'presentacion_nombre' => $detalle->presentacion_nombre ?? $detalle->presentacion?->nombre,
-            'cantidad' => number_format((float) ($detalle->cantidad_presentacion ?? $detalle->cantidad), 4, '.', ''),
-            'precio_unitario' => number_format((float) ($detalle->precio_unitario_presentacion ?? $detalle->precio_unitario), 4, '.', ''),
-            'descuento' => number_format((float) $detalle->descuento, 2, '.', ''),
-            'es_bonificacion' => (bool) ($detalle->es_bonificacion ?? false),
-        ];
-    })->values()->all() : []))->values();
-@endphp
 
 <style>
     .mobile-sale-shell { max-width: 860px; margin: 0 auto; display: grid; gap: 14px; }
@@ -306,6 +329,15 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 10px;
     }
+    .mobile-inline-card {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 12px;
+        background: rgba(255,255,255,.02);
+        display: grid;
+        gap: 10px;
+    }
+    .mobile-inline-card-title { font-size: 13px; font-weight: 800; }
     .mobile-summary-grid > div {
         border: 1px solid var(--line);
         border-radius: 12px;
@@ -381,6 +413,11 @@
     const pickerBonificacion = document.getElementById('picker-bonificacion');
     const addBtn = document.getElementById('btn-add-item');
     const clearSearchBtn = document.getElementById('btn-clear-search');
+    const saleType = document.getElementById('sale-type');
+    const salePaymentWrap = document.getElementById('sale-payment-wrap');
+    const salePaymentMethod = document.getElementById('sale-payment-method');
+    const salePaymentAccountWrap = document.getElementById('sale-payment-account-wrap');
+    const salePaymentAccount = document.getElementById('sale-payment-account');
     const template = document.getElementById('mobile-item-template');
     const productos = @json($productosRutaJson);
     const initialItems = @json($itemsInicialesRuta);
@@ -394,6 +431,27 @@
         return 'Bs ' + Number(value || 0).toFixed(2);
     }
 
+    function syncContadoPayment() {
+        const isContado = String(saleType?.value || 'contado') === 'contado';
+        const metodo = String(salePaymentMethod?.value || 'EFECTIVO').toUpperCase();
+        const requiereCuenta = ['QR', 'TRANSFERENCIA', 'DEPOSITO'].includes(metodo);
+
+        if (salePaymentWrap) {
+            salePaymentWrap.style.display = isContado ? 'grid' : 'none';
+        }
+
+        if (salePaymentAccountWrap) {
+            salePaymentAccountWrap.style.display = isContado && requiereCuenta ? 'grid' : 'none';
+        }
+
+        if (salePaymentAccount) {
+            salePaymentAccount.required = isContado && requiereCuenta;
+            if (!isContado || !requiereCuenta) {
+                salePaymentAccount.value = '';
+            }
+        }
+    }
+
     function renderSelectedProduct() {
         if (!selectedProducto) {
             selectedBox.style.display = 'none';
@@ -403,10 +461,10 @@
         selectedBox.style.display = 'grid';
         selectedBox.innerHTML = `
             <div class="mobile-selected-product-head">
-                <strong>${selectedProducto.sku} - ${selectedProducto.nombre}</strong>
+                <strong>${selectedProducto.codigo || '-'} - ${selectedProducto.nombre}</strong>
                 <button type="button" class="btn btn-danger" id="btn-clear-selected-product">Borrar</button>
             </div>
-                <span class="help">Precio sugerido: Bs ${Number(selectedProducto.precio || 0).toFixed(2)}</span>
+                <span class="help">Precio base: Bs ${Number(selectedProducto.precio || 0).toFixed(2)}</span>
         `;
         selectedBox.querySelector('#btn-clear-selected-product')?.addEventListener('click', () => {
             selectedProducto = null;
@@ -426,6 +484,47 @@
         }];
     }
 
+    function precioPresentacion(producto, presentacion) {
+        const precioBase = Number(producto?.precio || 0);
+        const factor = Math.max(1, Number(presentacion?.factor || 1));
+        const precioConfigurado = Number(presentacion?.precio || 0);
+
+        if (Number.isFinite(precioConfigurado) && precioConfigurado > 0) {
+            return precioConfigurado;
+        }
+
+        return Number.isFinite(precioBase) ? (precioBase * factor) : 0;
+    }
+
+    function findProductoByQuery(query) {
+        const q = String(query || '').trim().toLowerCase();
+        if (!q) {
+            return null;
+        }
+
+        const exact = productos.find((item) => {
+            const codigo = String(item.codigo || '').trim().toLowerCase();
+            const nombre = String(item.nombre || '').trim().toLowerCase();
+            return codigo === q || nombre === q || `${codigo} - ${nombre}` === q;
+        });
+        if (exact) {
+            return exact;
+        }
+
+        const matches = productos.filter((item) => `${item.codigo || ''} ${item.nombre}`.toLowerCase().includes(q));
+        return matches.length === 1 ? matches[0] : null;
+    }
+
+    function selectProducto(producto, selectedPresentacionId = null) {
+        selectedProducto = producto || null;
+        pickerProducto.value = selectedProducto ? String(selectedProducto.id) : '';
+        pickerSearch.value = selectedProducto ? `${selectedProducto.codigo || '-'} - ${selectedProducto.nombre}` : '';
+        syncPickerPresentaciones(selectedPresentacionId);
+        pickerResults.style.display = 'none';
+        pickerResults.innerHTML = '';
+        renderSelectedProduct();
+    }
+
     function syncPickerPresentaciones(selectedId = null) {
         if (!pickerPresentacion) return;
         pickerPresentacion.innerHTML = '<option value="">Seleccione</option>';
@@ -439,7 +538,7 @@
             const option = document.createElement('option');
             option.value = String(p.id);
             option.textContent = `${p.nombre} (${Number(p.factor || 1).toFixed(4)} und)`;
-            option.dataset.price = Number(p.precio || 0).toFixed(4);
+            option.dataset.price = precioPresentacion(selectedProducto, p).toFixed(4);
             if (selectedId != null && String(selectedId) === String(p.id)) {
                 option.selected = true;
             }
@@ -460,7 +559,7 @@
         }
 
         const matches = productos
-            .filter((item) => `${item.sku} ${item.nombre}`.toLowerCase().includes(q))
+            .filter((item) => `${item.codigo || ''} ${item.nombre}`.toLowerCase().includes(q))
             .slice(0, 10);
 
         if (!matches.length) {
@@ -472,20 +571,15 @@
         pickerResults.style.display = 'block';
         pickerResults.innerHTML = matches.map((item) => `
             <button type="button" class="mobile-search-item" data-id="${item.id}">
-                <strong>${item.sku} - ${item.nombre}</strong>
+                <strong>${item.codigo || '-'} - ${item.nombre}</strong>
                 <span>Precio sugerido: Bs ${Number(item.precio || 0).toFixed(2)}</span>
             </button>
         `).join('');
 
         pickerResults.querySelectorAll('[data-id]').forEach((btn) => {
             btn.addEventListener('click', () => {
-                selectedProducto = productos.find((item) => String(item.id) === String(btn.dataset.id)) || null;
-                pickerProducto.value = selectedProducto ? selectedProducto.id : '';
-                pickerSearch.value = selectedProducto ? `${selectedProducto.sku} - ${selectedProducto.nombre}` : '';
-                syncPickerPresentaciones();
-                pickerResults.style.display = 'none';
-                pickerResults.innerHTML = '';
-                renderSelectedProduct();
+                const producto = productos.find((item) => String(item.id) === String(btn.dataset.id)) || null;
+                selectProducto(producto);
             });
         });
     }
@@ -573,7 +667,7 @@
         const price = isBonificacion ? 0 : (Number.isFinite(pricePresentacion) ? pricePresentacion : priceBase);
 
         card.querySelector('[data-role="name"]').textContent = selectedProducto.nombre;
-        card.querySelector('[data-role="sku"]').textContent = 'SKU: ' + (selectedProducto.sku || '-');
+        card.querySelector('[data-role="codigo"]').textContent = 'Codigo: ' + (selectedProducto.codigo || '-');
         card.querySelector('[data-role="presentacion_nombre"]').value = presentacionNombre;
 
         const qtyInput = card.querySelector('[data-role="cantidad"]');
@@ -628,7 +722,7 @@
         const fragment = template.content.cloneNode(true);
         const card = fragment.querySelector('.mobile-item-card');
         card.querySelector('[data-role="name"]').textContent = product.nombre;
-        card.querySelector('[data-role="sku"]').textContent = 'SKU: ' + (product.sku || '-');
+        card.querySelector('[data-role="codigo"]').textContent = 'Codigo: ' + (product.codigo || '-');
         const presentaciones = presentacionesProducto(product);
         const selectedPresentacion = presentaciones.find((entry) => String(entry.id) === String(item.presentacion_id)) || presentaciones[0];
         card.querySelector('[data-role="presentacion_nombre"]').value = item.presentacion_nombre || selectedPresentacion?.nombre || 'UND';
@@ -666,20 +760,12 @@
     }
 
     addBtn?.addEventListener('click', addItem);
-    clearSearchBtn?.addEventListener('click', () => {
-        selectedProducto = null;
-        pickerProducto.value = '';
-        pickerSearch.value = '';
+        clearSearchBtn?.addEventListener('click', () => {
+        selectProducto(null);
         pickerCantidad.value = '1';
         if (pickerBonificacion) {
             pickerBonificacion.checked = false;
         }
-        if (pickerPresentacion) {
-            pickerPresentacion.innerHTML = '<option value="">Seleccione</option>';
-        }
-        pickerResults.style.display = 'none';
-        pickerResults.innerHTML = '';
-        renderSelectedProduct();
     });
     pickerSearch?.addEventListener('input', (e) => {
         selectedProducto = null;
@@ -690,6 +776,28 @@
         renderSelectedProduct();
         renderSearchResults(e.target.value);
     });
+    pickerSearch?.addEventListener('change', (e) => {
+        const producto = findProductoByQuery(e.target.value);
+        if (producto) {
+            selectProducto(producto);
+        }
+    });
+    pickerSearch?.addEventListener('blur', (e) => {
+        const producto = findProductoByQuery(e.target.value);
+        if (producto) {
+            selectProducto(producto);
+        }
+    });
+    pickerSearch?.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') {
+            return;
+        }
+        const producto = findProductoByQuery(e.target.value);
+        if (producto) {
+            e.preventDefault();
+            selectProducto(producto);
+        }
+    });
     pickerSearch?.addEventListener('focus', (e) => {
         renderSearchResults(e.target.value);
     });
@@ -698,12 +806,18 @@
             pickerResults.style.display = 'none';
         }
     });
+    saleType?.addEventListener('change', syncContadoPayment);
+    salePaymentMethod?.addEventListener('change', syncContadoPayment);
     if (Array.isArray(initialItems) && initialItems.length) {
         initialItems.forEach((item) => addExistingItem(item));
     }
     discountInput?.addEventListener('input', syncSummary);
     taxPercentInput?.addEventListener('input', syncSummary);
+    syncContadoPayment();
     syncSummary();
 })();
 </script>
 @endsection
+
+
+

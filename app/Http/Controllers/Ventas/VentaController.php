@@ -7,7 +7,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Ventas\StoreVentaRequest;
 use App\Models\DistribucionConfirmacion;
 use App\Models\Inventario\Almacen;
+use App\Models\Inventario\Categoria;
 use App\Models\Inventario\Producto;
+use App\Models\Inventario\UnidadMedida;
 use App\Models\User;
 use App\Models\Ventas\Cliente;
 use App\Models\Ventas\RutaVenta;
@@ -58,6 +60,9 @@ class VentaController extends Controller
 
         $resumen = [
             'ventas_total' => (int) (clone $ventasResumenBase)->count(),
+            'borrador_cantidad' => (int) (clone $ventasBase)->where('estado', 'borrador')->count(),
+            'confirmada_cantidad' => (int) (clone $ventasBase)->where('estado', 'confirmada')->count(),
+            'anulada_cantidad' => (int) (clone $ventasBase)->where('estado', 'anulada')->count(),
             'contado_total' => (float) (clone $ventasResumenBase)
                 ->where('tipo', 'contado')
                 ->sum('total'),
@@ -74,7 +79,7 @@ class VentaController extends Controller
         ];
 
         $vendedores = User::query()
-            ->where('user_type', 'VENDEDOR')
+            ->whereIn('user_type', ['VENDEDOR', 'DISTRIBUIDOR'])
             ->orWhereIn('id', Venta::query()->select('vendedor_id')->whereNotNull('vendedor_id')->distinct())
             ->orderBy('name')
             ->get();
@@ -378,6 +383,13 @@ class VentaController extends Controller
                 ->with(['presentaciones' => fn ($q) => $q->where('activo', true)->orderByDesc('es_base')->orderBy('id')])
                 ->orderBy('nombre')
                 ->get(),
+            'rutasVenta' => RutaVenta::query()
+                ->when(! $isAdmin && $rutaVendedorId > 0, fn ($query) => $query->where('id', $rutaVendedorId))
+                ->where('activo', true)
+                ->orderBy('nombre')
+                ->get(),
+            'categorias' => Categoria::where('activo', true)->orderBy('nombre')->get(),
+            'unidades' => UnidadMedida::orderBy('nombre')->get(),
             'vendedorActual' => $venta?->vendedor ?? $user,
         ];
     }

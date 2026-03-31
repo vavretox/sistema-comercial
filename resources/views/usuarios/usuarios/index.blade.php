@@ -5,7 +5,7 @@
     <div class="page-header">
         <div>
             <h1>Usuarios</h1>
-            <div class="page-subtitle">Gestion de perfiles y accesos del sistema</div>
+            <div class="page-subtitle">Administra usuarios, perfiles y accesos del sistema.</div>
         </div>
         <a class="btn btn-primary" href="{{ route('usuarios.create') }}">+ Nuevo usuario</a>
     </div>
@@ -46,13 +46,18 @@
                         <td>{{ $u->id }}</td>
                         <td>{{ $u->display_name }}</td>
                         <td>{{ $u->ci ?: '-' }}</td>
-                        <td>{{ $u->user_type ?: '-' }}</td>
+                        <td>{{ $u->user_type === 'PERSONALIZADO' ? ($u->custom_user_type ?: 'Personalizado') : ($userTypes[$u->user_type ?? ''] ?? ($u->user_type ?: '-')) }}</td>
                         <td>{{ $u->email }}</td>
                         <td>{{ ucfirst($u->status ?? 'activo') }}</td>
                         <td>
                             <div class="actions">
                                 <a class="btn" href="{{ route('usuarios.show', $u) }}">Ver</a>
                                 <a class="btn" href="{{ route('usuarios.edit', $u) }}">Editar</a>
+                                <a class="btn" href="{{ route('usuarios.duplicate', $u) }}">Duplicar</a>
+                                <form method="POST" action="{{ route('usuarios.reset-password', $u) }}" onsubmit="return confirm('¿Restablecer contrasena temporal para este usuario?');" style="display:inline;">
+                                    @csrf
+                                    <button class="btn" type="submit">Reset clave</button>
+                                </form>
                             </div>
                         </td>
                     </tr>
@@ -66,4 +71,3 @@
     <div style="margin-top:12px;">{{ $usuarios->links() }}</div>
 </div>
 @endsection
-

@@ -6,12 +6,16 @@ use App\Models\Inventario\Producto;
 use App\Models\Inventario\StockAlmacen;
 use App\Models\Ventas\Cliente;
 use App\Models\Ventas\Venta;
+use App\Support\ResolvesActorId;
 
 class VentaService
 {
+    use ResolvesActorId;
+
     public function __construct(
         private readonly StockService $stockService,
         private readonly AccountingService $accountingService,
+        private readonly CajaService $cajaService,
     ) {
     }
 
@@ -92,7 +96,13 @@ class VentaService
                 (int) $venta->almacen_id
             );
 
-            $costoTotal += ((float) $detalle->cantidad * $costoUnitario);
+            $costoLinea = round((float) $detalle->cantidad * $costoUnitario, 2);
+            $costoTotal += $costoLinea;
+
+            $detalle->update([
+                'costo_unitario_historico' => $costoUnitario,
+                'costo_total_historico' => $costoLinea,
+            ]);
 
             $cantidadPresentacion = (float) ($detalle->cantidad_presentacion ?: $detalle->cantidad);
             $factorPresentacion = max(0.0001, (float) ($detalle->factor_presentacion ?: 1));
@@ -132,6 +142,10 @@ class VentaService
             (float) round($costoTotal, 2),
             $venta->tipo === 'contado'
         );
+
+        if ($venta->tipo === 'contado') {
+            $this->registrarIngresoCajaVentaContado($venta);
+        }
     }
 
     public function guardarBorrador(
@@ -165,16 +179,22 @@ class VentaService
         $deudaManual = (float) ($cliente->deuda_manual ?? 0);
         $deudaActual = $deudaVentas + $deudaManual;
         $limite = (float) ($cliente->limite_credito ?? 0);
+        $sinLimite = (bool) ($cliente->credito_sin_limite ?? false);
 
         return [
             'deuda_actual' => $deudaActual,
             'limite' => $limite,
+            'sin_limite' => $sinLimite,
             'deuda_proyectada' => $deudaActual + $saldoNuevo,
         ];
     }
 
     public function assertCreditoDisponible(array $resumenCredito, string $prefix): void
     {
+        if ((bool) ($resumenCredito['sin_limite'] ?? false)) {
+            return;
+        }
+
         if ((float) $resumenCredito['limite'] <= 0) {
             throw new \RuntimeException('Este cliente no tiene limite de credito habilitado.');
         }
@@ -189,6 +209,10 @@ class VentaService
 
     public function clienteBloqueadoPorCredito(Cliente $cliente): bool
     {
+        if ((bool) ($cliente->credito_sin_limite ?? false)) {
+            return false;
+        }
+
         $limiteCredito = (float) ($cliente->limite_credito ?? 0);
         if ($limiteCredito <= 0) {
             return false;
@@ -248,5 +272,27 @@ class VentaService
         if ($errores !== []) {
             throw new \RuntimeException('Stock insuficiente para confirmar la venta: ' . implode('; ', $errores) . '.');
         }
+    }
+
+    private function registrarIngresoCajaVentaContado(Venta $venta): void
+    {
+        $actorId = $this->actorId();
+        $caja = $this->cajaService->asegurarCajaAbiertaParaUsuario($actorId);
+
+        if (! $caja) {
+            throw new \RuntimeException('No se pudo abrir o localizar una caja para registrar la venta al contado.');
+        }
+
+        $this->cajaService->registrarMovimiento(
+            $caja,
+            'ingreso',
+            (float) $venta->total,
+            'Venta contado ' . (string) $venta->numero . ' | ' . strtoupper((string) ($venta->metodo_pago ?: 'EFECTIVO')),
+            $actorId
+        );
+
+        $venta->update([
+            'caja_id' => (int) $caja->id,
+        ]);
     }
 }

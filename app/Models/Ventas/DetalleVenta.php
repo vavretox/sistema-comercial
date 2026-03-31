@@ -20,6 +20,8 @@ class DetalleVenta extends BaseModel
         'factor_presentacion' => 'float',
         'cantidad_presentacion' => 'float',
         'precio_unitario_presentacion' => 'float',
+        'costo_unitario_historico' => 'float',
+        'costo_total_historico' => 'float',
     ];
 
     public function venta(): BelongsTo

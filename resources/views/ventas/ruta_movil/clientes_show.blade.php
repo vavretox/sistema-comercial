@@ -23,7 +23,7 @@
         <div class="route-client-kpis" style="margin-top:0;">
             <div><span>Deuda total</span><strong>Bs {{ number_format((float) ($cliente->deuda_total ?? 0), 2) }}</strong></div>
             <div><span>Deuda ventas</span><strong>Bs {{ number_format((float) ($cliente->deuda_ventas_total ?? 0), 2) }}</strong></div>
-            <div><span>Disponible</span><strong>Bs {{ number_format((float) ($cliente->credito_disponible ?? 0), 2) }}</strong></div>
+            <div><span>Disponible</span><strong>{{ ($cliente->credito_sin_limite ?? false) ? 'Sin limite' : ('Bs ' . number_format((float) ($cliente->credito_disponible ?? 0), 2)) }}</strong></div>
         </div>
 
         <div class="grid grid-3" style="margin-top:12px;">
@@ -40,7 +40,7 @@
 
         <div class="grid grid-3">
             <div class="field"><label>Email</label><input value="{{ $cliente->email ?: '-' }}" readonly></div>
-            <div class="field"><label>Limite de credito</label><input value="Bs {{ number_format((float) ($cliente->limite_credito ?? 0), 2) }}" readonly></div>
+            <div class="field"><label>Limite de credito</label><input value="{{ ($cliente->credito_sin_limite ?? false) ? 'Sin limite' : ('Bs ' . number_format((float) ($cliente->limite_credito ?? 0), 2)) }}" readonly></div>
             <div class="field"><label>Deuda manual</label><input value="Bs {{ number_format((float) ($cliente->deuda_manual ?? 0), 2) }}" readonly></div>
         </div>
 

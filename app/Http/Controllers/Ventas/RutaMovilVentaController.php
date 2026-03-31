@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Inventario\Almacen;
 use App\Models\Inventario\Producto;
 use App\Models\Ventas\Cliente;
+use App\Models\Ventas\CuentaCobro;
 use App\Models\Ventas\RutaClienteProgramacion;
 use App\Models\Ventas\RutaVenta;
 use App\Models\Ventas\Venta;
@@ -52,6 +53,7 @@ class RutaMovilVentaController extends Controller
                 ->orderBy('nombre')
                 ->get(),
             'deudaActual' => $this->deudaActualCliente($cliente),
+            'cuentasCobro' => CuentaCobro::query()->where('activo', true)->orderBy('nombre')->get(),
             'ventaEdit' => null,
             'formAction' => route('ventas.ruta.store', $cliente),
             'formMethod' => 'POST',
@@ -66,7 +68,7 @@ class RutaMovilVentaController extends Controller
             return $redirect;
         }
 
-        $venta->load(['cliente', 'almacen', 'detalles.producto', 'detalles.presentacion']);
+        $venta->load(['cliente', 'almacen', 'cuentaCobro', 'detalles.producto', 'detalles.presentacion']);
 
         return view('ventas.ruta_movil.show', ['venta' => $venta]);
     }
@@ -97,6 +99,7 @@ class RutaMovilVentaController extends Controller
                 ->orderBy('nombre')
                 ->get(),
             'deudaActual' => $this->deudaActualCliente($cliente),
+            'cuentasCobro' => CuentaCobro::query()->where('activo', true)->orderBy('nombre')->get(),
             'ventaEdit' => $venta,
             'formAction' => route('ventas.ruta.ventas.update', $venta),
             'formMethod' => 'PUT',
@@ -129,6 +132,8 @@ class RutaMovilVentaController extends Controller
             'almacen_id' => ['required', 'integer', 'exists:almacenes,id'],
             'fecha' => ['required', 'date'],
             'tipo' => ['required', 'in:contado,credito'],
+            'metodo_pago' => ['nullable', 'string', 'max:80'],
+            'cuenta_cobro_id' => ['nullable', 'integer', 'exists:cuentas_cobro,id'],
             'submit_mode' => ['nullable', 'in:draft,confirm'],
             'descuento' => ['nullable', 'numeric', 'min:0'],
             'impuesto_porcentaje' => ['nullable', 'numeric', 'min:0', 'max:100'],
@@ -145,6 +150,9 @@ class RutaMovilVentaController extends Controller
         $items = $this->ventaService->normalizarItems((array) ($data['items'] ?? []));
         if (count($items) === 0) {
             return back()->with('warning', 'Debes agregar al menos un item.')->withInput();
+        }
+        if ($warning = $this->validarPagoContado($data)) {
+            return back()->with('warning', $warning)->withInput();
         }
 
         $data['items'] = $this->presentationService->enrichSaleItems($items);
@@ -174,6 +182,8 @@ class RutaMovilVentaController extends Controller
                         'vendedor_id' => $this->actorId(),
                         'fecha' => $data['fecha'],
                         'tipo' => $tipo,
+                        'metodo_pago' => $tipo === 'contado' ? (trim((string) ($data['metodo_pago'] ?? '')) ?: 'EFECTIVO') : null,
+                        'cuenta_cobro_id' => $tipo === 'contado' ? ((int) ($data['cuenta_cobro_id'] ?? 0) > 0 ? (int) $data['cuenta_cobro_id'] : null) : null,
                         'estado' => 'borrador',
                         'subtotal' => $documento['subtotal'],
                         'descuento' => $documento['descuento'],
@@ -189,6 +199,11 @@ class RutaMovilVentaController extends Controller
                         'created_by' => $this->actorId(),
                     ]
                 );
+
+                $venta->update([
+                    'metodo_pago' => $tipo === 'contado' ? (trim((string) ($data['metodo_pago'] ?? '')) ?: 'EFECTIVO') : null,
+                    'cuenta_cobro_id' => $tipo === 'contado' ? ((int) ($data['cuenta_cobro_id'] ?? 0) > 0 ? (int) $data['cuenta_cobro_id'] : null) : null,
+                ]);
 
                 if ($submitMode === 'confirm') {
                     $this->ventaService->confirmarVenta($venta, 'Venta movil en ruta');
@@ -232,6 +247,8 @@ class RutaMovilVentaController extends Controller
             'almacen_id' => ['required', 'integer', 'exists:almacenes,id'],
             'fecha' => ['required', 'date'],
             'tipo' => ['required', 'in:contado,credito'],
+            'metodo_pago' => ['nullable', 'string', 'max:80'],
+            'cuenta_cobro_id' => ['nullable', 'integer', 'exists:cuentas_cobro,id'],
             'submit_mode' => ['nullable', 'in:draft,confirm'],
             'descuento' => ['nullable', 'numeric', 'min:0'],
             'impuesto_porcentaje' => ['nullable', 'numeric', 'min:0', 'max:100'],
@@ -248,6 +265,9 @@ class RutaMovilVentaController extends Controller
         $items = $this->ventaService->normalizarItems((array) ($data['items'] ?? []));
         if (count($items) === 0) {
             return back()->with('warning', 'Debes agregar al menos un item.')->withInput();
+        }
+        if ($warning = $this->validarPagoContado($data)) {
+            return back()->with('warning', $warning)->withInput();
         }
 
         $items = $this->presentationService->enrichSaleItems($items);
@@ -281,6 +301,8 @@ class RutaMovilVentaController extends Controller
                         'almacen_id' => (int) $data['almacen_id'],
                         'fecha' => $data['fecha'],
                         'tipo' => $tipo,
+                        'metodo_pago' => $tipo === 'contado' ? (trim((string) ($data['metodo_pago'] ?? '')) ?: 'EFECTIVO') : null,
+                        'cuenta_cobro_id' => $tipo === 'contado' ? ((int) ($data['cuenta_cobro_id'] ?? 0) > 0 ? (int) $data['cuenta_cobro_id'] : null) : null,
                         'estado' => 'borrador',
                         'subtotal' => $documento['subtotal'],
                         'descuento' => $documento['descuento'],
@@ -292,6 +314,11 @@ class RutaMovilVentaController extends Controller
                     ],
                     $documento['lineas']
                 );
+
+                $venta->update([
+                    'metodo_pago' => $tipo === 'contado' ? (trim((string) ($data['metodo_pago'] ?? '')) ?: 'EFECTIVO') : null,
+                    'cuenta_cobro_id' => $tipo === 'contado' ? ((int) ($data['cuenta_cobro_id'] ?? 0) > 0 ? (int) $data['cuenta_cobro_id'] : null) : null,
+                ]);
 
                 if ($submitMode === 'confirm') {
                     $this->ventaService->confirmarVenta($venta, 'Venta movil en ruta editada');
@@ -366,6 +393,23 @@ class RutaMovilVentaController extends Controller
     private function clienteBloqueadoPorCredito(Cliente $cliente): bool
     {
         return $this->ventaService->clienteBloqueadoPorCredito($cliente);
+    }
+
+    private function validarPagoContado(array $data): ?string
+    {
+        $tipo = (string) ($data['tipo'] ?? 'contado');
+        if ($tipo !== 'contado') {
+            return null;
+        }
+
+        $metodo = trim((string) ($data['metodo_pago'] ?? 'EFECTIVO'));
+        $cuentaCobroId = (int) ($data['cuenta_cobro_id'] ?? 0);
+
+        if (in_array($metodo, ['QR', 'TRANSFERENCIA', 'DEPOSITO'], true) && $cuentaCobroId <= 0) {
+            return 'Cuando el pago al contado es por QR, transferencia o deposito debes indicar la cuenta de destino.';
+        }
+
+        return null;
     }
 
     private function deudaActualCliente(Cliente $cliente): float

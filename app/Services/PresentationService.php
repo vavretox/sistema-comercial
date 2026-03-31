@@ -9,25 +9,30 @@ class PresentationService
 {
     public function resolvePresentationForProduct(Producto $producto, mixed $presentacionId = null): ProductoPresentacion
     {
-        $producto->loadMissing('presentaciones');
+        if (! $producto->relationLoaded('presentaciones')) {
+            $producto->loadMissing('presentaciones');
+        }
+
+        $presentaciones = $producto->getRelation('presentaciones');
 
         $presentacion = null;
         $id = (int) ($presentacionId ?? 0);
         if ($id > 0) {
-            $presentacion = $producto->presentaciones->firstWhere('id', $id);
+            $presentacion = $presentaciones->firstWhere('id', $id);
         }
 
         if (! $presentacion) {
-            $presentacion = $producto->presentaciones->firstWhere('es_base', true)
-                ?? $producto->presentaciones->firstWhere('activo', true)
-                ?? $producto->presentaciones->first();
+            $presentacion = $presentaciones->firstWhere('es_base', true)
+                ?? $presentaciones->firstWhere('activo', true)
+                ?? $presentaciones->first();
         }
 
-        if (! $presentacion) {
+        if (! $presentacion && $producto->exists) {
             $producto->ensurePresentacionBase();
             $producto->refresh()->load('presentaciones');
-            $presentacion = $producto->presentaciones->firstWhere('es_base', true)
-                ?? $producto->presentaciones->first();
+            $presentaciones = $producto->presentaciones;
+            $presentacion = $presentaciones->firstWhere('es_base', true)
+                ?? $presentaciones->first();
         }
 
         if (! $presentacion) {
@@ -74,17 +79,14 @@ class PresentationService
         Producto $producto,
         mixed $presentacionId,
         float $cantidadPresentacion,
-        float $costoPresentacion
+        float $costoBase
     ): array {
         $presentacion = $this->resolvePresentationForProduct($producto, $presentacionId);
         $cantidadPresentacion = round(max(0, $cantidadPresentacion), 4);
-        $costoPresentacion = round(max(0, $costoPresentacion), 4);
+        $costoBase = round(max(0, $costoBase), 4);
         $factorPresentacion = max(0.0001, (float) ($presentacion->factor_unidades ?? 1));
         $cantidadBase = round($cantidadPresentacion * $factorPresentacion, 4);
-        $costoBase = $factorPresentacion > 0
-            ? round($costoPresentacion / $factorPresentacion, 4)
-            : $costoPresentacion;
-        $linea = round($cantidadPresentacion * $costoPresentacion, 2);
+        $linea = round($cantidadBase * $costoBase, 2);
 
         return [
             'presentacion_id' => (int) $presentacion->id,
@@ -94,7 +96,6 @@ class PresentationService
             'cantidad' => $cantidadBase,
             'cantidad_presentacion' => $cantidadPresentacion,
             'costo_unitario' => $costoBase,
-            'costo_unitario_presentacion' => $costoPresentacion,
             'subtotal' => $linea,
         ];
     }

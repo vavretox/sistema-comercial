@@ -16,7 +16,7 @@
 <body>
     @include('configuracion.pdf_branding', ['documentTitle' => 'Kardex'])
     <div class="meta">
-        SKU: {{ $sku !== '' ? $sku : 'Todos' }} |
+        Codigo: {{ ($codigo ?? '') !== '' ? $codigo : 'Todos' }} |
         Producto: {{ $producto !== '' ? $producto : 'Todos' }} |
         Almacen: {{ $almacen?->nombre ?? 'Todos' }}
     </div>
@@ -39,7 +39,7 @@
                     $val = [
                         'fecha' => optional($m->fecha)->format('Y-m-d H:i'),
                         'almacen' => $m->almacen?->nombre ?? '-',
-                        'sku' => $m->producto?->sku ?? '-',
+                        'codigo' => $m->producto?->codigo ?? '-',
                         'producto' => $m->producto?->nombre ?? '-',
                         'tipo' => $m->tipo,
                         'documento_tipo' => $m->documento_tipo ?? '',
@@ -68,3 +68,4 @@
     @include('configuracion.pdf_footer')
 </body>
 </html>
+

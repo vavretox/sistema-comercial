@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Services\AccountingService;
+use App\Services\CajaService;
 use App\Services\StockService;
 use App\Services\VentaService;
 use PHPUnit\Framework\TestCase;
@@ -18,6 +19,7 @@ class VentaServiceTest extends TestCase
         $this->service = new VentaService(
             $this->createMock(StockService::class),
             $this->createMock(AccountingService::class),
+            $this->createMock(CajaService::class),
         );
     }
 
@@ -72,5 +74,17 @@ class VentaServiceTest extends TestCase
         $this->assertSame(19.21, $documento['total']);
         $this->assertSame(0.0, $documento['monto_pagado']);
         $this->assertSame(19.21, $documento['saldo']);
+    }
+
+    public function test_assert_credito_disponible_permite_cliente_sin_limite(): void
+    {
+        $this->service->assertCreditoDisponible([
+            'deuda_actual' => 500,
+            'limite' => 0,
+            'sin_limite' => true,
+            'deuda_proyectada' => 5000,
+        ], 'No deberia fallar.');
+
+        $this->assertTrue(true);
     }
 }

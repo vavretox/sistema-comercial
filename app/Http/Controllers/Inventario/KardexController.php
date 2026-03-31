@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Inventario;
 
+use App\Http\Controllers\Concerns\InteractsWithSimpleSheets;
 use App\Http\Controllers\Controller;
 use App\Models\Compras\DetalleCompra;
 use App\Models\Inventario\Almacen;
@@ -16,10 +17,12 @@ use Symfony\Component\HttpFoundation\Response;
 
 class KardexController extends Controller
 {
+    use InteractsWithSimpleSheets;
+
     private array $columnasExport = [
         'fecha' => 'FECHA',
         'almacen' => 'ALMACEN',
-        'sku' => 'SKU',
+        'codigo' => 'CODIGO',
         'producto' => 'PRODUCTO',
         'tipo' => 'TIPO',
         'documento_tipo' => 'DOCUMENTO_TIPO',
@@ -37,12 +40,12 @@ class KardexController extends Controller
 
     public function index(Request $request): View
     {
-        $sku = trim((string) $request->query('sku', ''));
+        $codigo = trim((string) $request->query('codigo', ''));
         $producto = trim((string) $request->query('producto', ''));
         $almacenes = Almacen::query()->orderBy('nombre')->get();
         $almacenId = (int) ($request->query('almacen_id') ?: 0);
 
-        $productos = $this->queryProductosKardex($sku, $producto, $almacenId)
+        $productos = $this->queryProductosKardex($codigo, $producto, $almacenId)
             ->paginate(15, ['*'], 'productos_page')
             ->withQueryString();
 
@@ -50,12 +53,12 @@ class KardexController extends Controller
         $ultimasComprasPorProducto = $this->ultimasComprasPorProducto($productoIds, $almacenId);
         $ultimosMovimientosPorProducto = $this->ultimosMovimientosPorProducto($productoIds, $almacenId);
 
-        $movimientos = $this->queryMovimientosKardex($sku, $producto, $almacenId)
+        $movimientos = $this->queryMovimientosKardex($codigo, $producto, $almacenId)
             ->paginate(25, ['*'], 'mov_page')
             ->withQueryString();
 
         return view('inventario.kardex.index', [
-            'sku' => $sku,
+            'codigo' => $codigo,
             'producto' => $producto,
             'almacenes' => $almacenes,
             'almacenId' => $almacenId,
@@ -69,7 +72,7 @@ class KardexController extends Controller
     public function show(Producto $producto): RedirectResponse
     {
         return redirect()->route('inventario.kardex.index', [
-            'sku' => $producto->sku,
+            'codigo' => ($producto->codigo ?? ''),
             'producto' => $producto->nombre,
         ]);
     }
@@ -82,9 +85,9 @@ class KardexController extends Controller
         }
 
         $items = Producto::query()
-            ->select(['id', 'sku', 'nombre'])
+            ->select(['id', 'codigo', 'nombre'])
             ->where(function ($query) use ($q) {
-                $query->where('sku', 'like', "%{$q}%")
+                $query->where('codigo', 'like', "%{$q}%")
                     ->orWhere('nombre', 'like', "%{$q}%");
             })
             ->orderBy('nombre')
@@ -92,9 +95,9 @@ class KardexController extends Controller
             ->get()
             ->map(fn ($p) => [
                 'id' => (int) $p->id,
-                'sku' => (string) $p->sku,
+                'codigo' => (string) ($p->codigo ?? ''),
                 'nombre' => (string) $p->nombre,
-                'label' => (string) $p->sku . ' - ' . (string) $p->nombre,
+                'label' => (string) ($p->codigo ?? '') . ' - ' . (string) $p->nombre,
             ])
             ->values();
 
@@ -103,7 +106,7 @@ class KardexController extends Controller
 
     public function exportarPdf(Request $request): Response
     {
-        $sku = trim((string) $request->input('sku', ''));
+        $codigo = trim((string) $request->input('codigo', ''));
         $producto = trim((string) $request->input('producto', ''));
         $almacenId = (int) $request->input('almacen_id', 0);
         $columns = collect((array) $request->input('columns', []))
@@ -111,17 +114,17 @@ class KardexController extends Controller
             ->values()
             ->all();
         if (count($columns) === 0) {
-            $columns = ['fecha', 'almacen', 'sku', 'producto', 'tipo', 'documento_tipo', 'documento_id', 'cantidad', 'stock_nuevo'];
+            $columns = ['fecha', 'almacen', 'codigo', 'producto', 'tipo', 'documento_tipo', 'documento_id', 'cantidad', 'stock_nuevo'];
         }
 
-        $movimientos = $this->queryMovimientosKardex($sku, $producto, $almacenId)->get();
+        $movimientos = $this->queryMovimientosKardex($codigo, $producto, $almacenId)->get();
         $almacen = $almacenId > 0 ? Almacen::find($almacenId) : null;
 
         return response()->view('inventario.kardex.export_pdf', [
             'movimientos' => $movimientos,
             'columns' => $columns,
             'columnasExport' => $this->columnasExport,
-            'sku' => $sku,
+            'codigo' => $codigo,
             'producto' => $producto,
             'almacen' => $almacen,
         ]);
@@ -129,7 +132,7 @@ class KardexController extends Controller
 
     public function exportarXlsx(Request $request): Response
     {
-        $sku = trim((string) $request->input('sku', ''));
+        $codigo = trim((string) $request->input('codigo', ''));
         $producto = trim((string) $request->input('producto', ''));
         $almacenId = (int) $request->input('almacen_id', 0);
         $columns = collect((array) $request->input('columns', []))
@@ -137,10 +140,10 @@ class KardexController extends Controller
             ->values()
             ->all();
         if (count($columns) === 0) {
-            $columns = ['fecha', 'almacen', 'sku', 'producto', 'tipo', 'documento_tipo', 'documento_id', 'cantidad', 'stock_nuevo'];
+            $columns = ['fecha', 'almacen', 'codigo', 'producto', 'tipo', 'documento_tipo', 'documento_id', 'cantidad', 'stock_nuevo'];
         }
 
-        $movimientos = $this->queryMovimientosKardex($sku, $producto, $almacenId)->get();
+        $movimientos = $this->queryMovimientosKardex($codigo, $producto, $almacenId)->get();
         $rows = [array_map(fn ($col) => $this->columnasExport[$col], $columns)];
 
         foreach ($movimientos as $m) {
@@ -196,11 +199,13 @@ class KardexController extends Controller
         ]);
     }
 
-    private function queryProductosKardex(string $sku, string $producto, int $almacenId)
+    private function queryProductosKardex(string $codigo, string $producto, int $almacenId)
     {
         return Producto::query()
             ->with(['categoria', 'marca', 'unidadMedida'])
-            ->when($sku !== '', fn ($q) => $q->where('productos.sku', 'like', "%{$sku}%"))
+            ->when($codigo !== '', fn ($q) => $q->where(function ($sub) use ($codigo) {
+                $sub->where('productos.codigo', 'like', "%{$codigo}%");
+            }))
             ->when($producto !== '', fn ($q) => $q->where('productos.nombre', 'like', "%{$producto}%"))
             ->when($almacenId > 0, function ($q) use ($almacenId) {
                 $q->leftJoin('stock_almacenes as sa', function ($join) use ($almacenId) {
@@ -225,14 +230,16 @@ class KardexController extends Controller
             ->orderBy('productos.nombre');
     }
 
-    private function queryMovimientosKardex(string $sku, string $producto, int $almacenId)
+    private function queryMovimientosKardex(string $codigo, string $producto, int $almacenId)
     {
         return Kardex::query()
             ->with(['producto', 'almacen'])
             ->when($almacenId > 0, fn ($q) => $q->where('kardex.almacen_id', $almacenId))
-            ->when($sku !== '' || $producto !== '', function ($q) use ($sku, $producto) {
-                $q->whereHas('producto', function ($p) use ($sku, $producto) {
-                    $p->when($sku !== '', fn ($x) => $x->where('sku', 'like', "%{$sku}%"))
+            ->when($codigo !== '' || $producto !== '', function ($q) use ($codigo, $producto) {
+                $q->whereHas('producto', function ($p) use ($codigo, $producto) {
+                    $p->when($codigo !== '', fn ($x) => $x->where(function ($sub) use ($codigo) {
+                        $sub->where('codigo', 'like', "%{$codigo}%");
+                    }))
                         ->when($producto !== '', fn ($x) => $x->where('nombre', 'like', "%{$producto}%"));
                 });
             })
@@ -318,7 +325,7 @@ class KardexController extends Controller
         return match ($col) {
             'fecha' => (string) optional($m->fecha)->format('Y-m-d H:i'),
             'almacen' => (string) ($m->almacen?->nombre ?? '-'),
-            'sku' => (string) ($m->producto?->sku ?? '-'),
+            'codigo' => (string) ($m->producto?->codigo ?? '-'),
             'producto' => (string) ($m->producto?->nombre ?? '-'),
             'tipo' => (string) $m->tipo,
             'documento_tipo' => (string) ($m->documento_tipo ?? ''),
@@ -336,133 +343,6 @@ class KardexController extends Controller
         };
     }
 
-    private function buildXlsxSheetXml(array $rows): string
-    {
-        $rowCount = count($rows);
-        $colCount = 0;
-        foreach ($rows as $row) {
-            $colCount = max($colCount, count($row));
-        }
-        $lastCell = $this->columnLetter(max(1, $colCount)) . max(1, $rowCount);
-
-        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<dimension ref="A1:' . $lastCell . '"/>'
-            . '<sheetViews><sheetView workbookViewId="0"/></sheetViews>'
-            . '<sheetFormatPr defaultRowHeight="15"/>'
-            . '<sheetData>';
-
-        foreach ($rows as $rIndex => $row) {
-            $r = $rIndex + 1;
-            $xml .= '<row r="' . $r . '">';
-            foreach ($row as $cIndex => $value) {
-                $c = $cIndex + 1;
-                $cellRef = $this->columnLetter($c) . $r;
-                $safe = htmlspecialchars((string) $value, ENT_XML1 | ENT_COMPAT, 'UTF-8');
-                $xml .= '<c r="' . $cellRef . '" t="inlineStr"><is><t>' . $safe . '</t></is></c>';
-            }
-            $xml .= '</row>';
-        }
-
-        $xml .= '</sheetData></worksheet>';
-        return $xml;
-    }
-
-    private function columnLetter(int $index): string
-    {
-        $letter = '';
-        while ($index > 0) {
-            $mod = ($index - 1) % 26;
-            $letter = chr(65 + $mod) . $letter;
-            $index = intdiv($index - 1, 26);
-        }
-        return $letter;
-    }
-
-    private function buildZipWithoutExtension(array $files): string
-    {
-        $offset = 0;
-        $localParts = '';
-        $centralParts = '';
-        [$dosTime, $dosDate] = $this->dosDateTime();
-
-        foreach ($files as $name => $content) {
-            $name = str_replace('\\', '/', (string) $name);
-            $content = (string) $content;
-            $crc = crc32($content);
-            $size = strlen($content);
-
-            $localHeader = pack(
-                'VvvvvvVVVvv',
-                0x04034b50,
-                20,
-                0,
-                0,
-                $dosTime,
-                $dosDate,
-                $crc,
-                $size,
-                $size,
-                strlen($name),
-                0
-            );
-
-            $localParts .= $localHeader . $name . $content;
-
-            $centralHeader = pack(
-                'VvvvvvvVVVvvvvvVV',
-                0x02014b50,
-                20,
-                20,
-                0,
-                0,
-                $dosTime,
-                $dosDate,
-                $crc,
-                $size,
-                $size,
-                strlen($name),
-                0,
-                0,
-                0,
-                0,
-                0,
-                $offset
-            );
-            $centralParts .= $centralHeader . $name;
-
-            $offset += strlen($localHeader) + strlen($name) + $size;
-        }
-
-        $centralSize = strlen($centralParts);
-        $end = pack(
-            'VvvvvVVv',
-            0x06054b50,
-            0,
-            0,
-            count($files),
-            count($files),
-            $centralSize,
-            $offset,
-            0
-        );
-
-        return $localParts . $centralParts . $end;
-    }
-
-    private function dosDateTime(): array
-    {
-        $dt = now();
-        $year = max(1980, (int) $dt->format('Y'));
-        $month = (int) $dt->format('n');
-        $day = (int) $dt->format('j');
-        $hour = (int) $dt->format('G');
-        $minute = (int) $dt->format('i');
-        $second = (int) $dt->format('s');
-        $dosTime = ($hour << 11) | ($minute << 5) | intdiv($second, 2);
-        $dosDate = (($year - 1980) << 9) | ($month << 5) | $day;
-        return [$dosTime, $dosDate];
-    }
 }
 
 

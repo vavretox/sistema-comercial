@@ -68,6 +68,51 @@
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 14px;
     }
+    .dash-priorities {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+    }
+    .dash-priority {
+        border-radius: 16px;
+        border: 1px solid var(--line);
+        background: linear-gradient(180deg, var(--card-1), var(--card-2));
+        padding: 16px;
+        box-shadow: var(--shadow);
+    }
+    .dash-priority-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 10px;
+    }
+    .dash-priority h3 {
+        margin: 0;
+        font-size: 1rem;
+        font-weight: 800;
+    }
+    .dash-priority p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.45;
+    }
+    .dash-actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-top: 12px;
+    }
+    .dash-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 800;
+    }
     .kpi-card {
         position: relative;
         overflow: hidden;
@@ -313,6 +358,7 @@
 
     @media (max-width: 1100px) {
         .dash-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .dash-priorities,
         .dash-panels,
         .dash-lists { grid-template-columns: 1fr; }
     }
@@ -324,6 +370,7 @@
             border-radius: 14px;
         }
         .dash-kpi { grid-template-columns: 1fr; }
+        .dash-priorities { grid-template-columns: 1fr; }
         .bar-row {
             gap: 6px;
             height: 150px;
@@ -365,6 +412,44 @@
             </div>
         @endif
     </section>
+
+    <section class="dash-priorities">
+        @foreach(($prioridades ?? []) as $prioridad)
+            @php
+                $nivelClass = match ($prioridad['nivel'] ?? 'info') {
+                    'danger' => 'pill-danger',
+                    'warn' => 'pill-warn',
+                    'ok' => 'pill-info',
+                    default => 'pill-info',
+                };
+                $nivelLabel = match ($prioridad['nivel'] ?? 'info') {
+                    'danger' => 'Urgente',
+                    'warn' => 'Atencion',
+                    'ok' => 'En orden',
+                    default => 'Seguimiento',
+                };
+            @endphp
+            <article class="dash-priority">
+                <div class="dash-priority-top">
+                    <h3>{{ $prioridad['titulo'] }}</h3>
+                    <span class="dash-chip {{ $nivelClass }}">{{ $nivelLabel }}</span>
+                </div>
+                <p>{{ $prioridad['detalle'] }}</p>
+                <div class="dash-actions">
+                    <a class="btn" href="{{ $prioridad['ruta'] }}">{{ $prioridad['cta'] }}</a>
+                </div>
+            </article>
+        @endforeach
+    </section>
+
+    <article class="dash-card">
+        <h3>Accesos rapidos</h3>
+        <div class="dash-actions">
+            @foreach(($accesosRapidos ?? []) as $acceso)
+                <a class="btn" href="{{ $acceso['ruta'] }}">{{ $acceso['label'] }}</a>
+            @endforeach
+        </div>
+    </article>
 
     <section class="dash-kpi">
         @foreach($kpis as $kpi)

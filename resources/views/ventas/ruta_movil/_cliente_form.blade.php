@@ -91,7 +91,13 @@
             <div class="field">
                 <label>Limite de credito</label>
                 <input type="number" min="0" step="0.01" name="limite_credito" value="{{ old('limite_credito', $cliente->limite_credito ?? 0) }}">
+                <label class="filter-check" style="margin-top:8px;">
+                    <input type="checkbox" name="credito_sin_limite" value="1" @checked(old('credito_sin_limite', $cliente->credito_sin_limite ?? false))>
+                    <span>Cliente sin limite de credito</span>
+                </label>
+                <div class="help">Si esta activo, el sistema no bloqueara ventas a credito por tope.</div>
                 @error('limite_credito')<div class="error">{{ $message }}</div>@enderror
+                @error('credito_sin_limite')<div class="error">{{ $message }}</div>@enderror
             </div>
         </div>
         @if(isset($mostrarIndicadores) && $mostrarIndicadores)

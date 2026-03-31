@@ -1,6 +1,26 @@
 @extends('layouts.app')
 
 @section('content')
+<style>
+    .caja-status-card {
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px 16px;
+        background: linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.02));
+    }
+    .caja-status-open {
+        border-color: rgba(34,197,94,.35);
+    }
+    .caja-status-closed {
+        border-color: rgba(245,158,11,.35);
+    }
+    .caja-quick-actions {
+        display:flex;
+        flex-wrap:wrap;
+        gap:8px;
+        margin-top:10px;
+    }
+</style>
 <div class="card">
     <div class="page-header">
         <div>
@@ -8,6 +28,9 @@
             <div class="page-subtitle">Control operativo de caja abierta, movimientos manuales y cierre con arqueo.</div>
         </div>
         <div class="actions">
+            @if(($isAdmin ?? false))
+                <a class="btn" href="{{ route('reportes.caja', array_filter(['caja_id' => $caja->id ?? null])) }}">Reporte caja</a>
+            @endif
             @if($caja)
                 <a class="btn" href="{{ route('caja.apertura') }}">Nueva apertura</a>
             @else
@@ -16,9 +39,50 @@
         </div>
     </div>
 
+    <div class="grid grid-2" style="margin-bottom:14px;">
+        <div class="caja-status-card {{ $caja ? 'caja-status-open' : 'caja-status-closed' }}">
+            <strong>{{ $caja ? 'Caja abierta' : 'Caja cerrada' }}</strong>
+            <div class="help" style="margin-top:6px;">{{ $caja ? 'Ya puedes registrar movimientos, revisar saldo y cerrar con arqueo cuando termines. Si quedo abierta desde ayer, puedes cerrarla hoy sin problema.' : 'La primera cobranza del dia puede abrir la caja automaticamente con saldo inicial cero, o puedes abrirla manualmente antes de empezar.' }}</div>
+        </div>
+        <div class="caja-status-card">
+            <strong>Flujo recomendado</strong>
+            <div class="help" style="margin-top:6px;">1. Abrir caja o cobrar para autoapertura. 2. Registrar ingresos o egresos. 3. Revisar saldo y movimientos. 4. Cerrar con arqueo al final del turno o al dia siguiente si hubo un corte.</div>
+            <div class="caja-quick-actions">
+                @if($caja)
+                    <a class="btn" href="#caja-movimiento">Registrar movimiento</a>
+                    <a class="btn" href="#caja-arqueo">Cerrar caja</a>
+                @else
+                    <a class="btn btn-primary" href="{{ route('caja.apertura') }}">Abrir ahora</a>
+                @endif
+            </div>
+        </div>
+    </div>
+
     @if(!$caja)
-        <div class="flash flash-warning" style="margin:0 0 14px 0;">No tienes una caja abierta. Debes abrirla para registrar operaciones.</div>
+        <div class="flash flash-warning" style="margin:0 0 14px 0;">
+            @if(($isAdmin ?? false) && ($cajasAbiertas->count() ?? 0) > 0)
+                No tienes una caja propia abierta, pero hay {{ $cajasAbiertas->count() }} cajas abiertas en el sistema. Puedes verlas abajo.
+            @else
+                No tienes una caja abierta. Debes abrirla para registrar operaciones.
+            @endif
+        </div>
     @else
+        @if(($isAdmin ?? false))
+            <div class="flash flash-success" style="margin:0 0 14px 0;">
+                Estas viendo la caja <strong>{{ $caja->nombre }}</strong>{{ $caja->usuario ? ' de ' . ($caja->usuario->display_name ?? $caja->usuario->name ?? '-') : '' }}.
+            </div>
+        @endif
+
+        @php
+            $cajaAbiertaDesdeAyer = $caja->abierta_at && !\Illuminate\Support\Carbon::parse($caja->abierta_at)->isToday();
+        @endphp
+
+        @if($cajaAbiertaDesdeAyer)
+            <div class="flash flash-warning" style="margin:0 0 14px 0;">
+                Esta caja sigue abierta desde el {{ \Illuminate\Support\Carbon::parse($caja->abierta_at)->format('d/m/Y H:i') }}. Puedes seguir operando o cerrarla ahora con arqueo si quedo pendiente por algun contratiempo.
+            </div>
+        @endif
+
         <div class="grid grid-4" style="margin-bottom:14px;">
             <div class="card summary-card">
                 <span class="help">Caja activa</span>
@@ -41,10 +105,14 @@
         </div>
 
         <div class="grid grid-2" style="margin-bottom:14px;">
-            <div class="card panel-soft">
+            <div class="card panel-soft" id="caja-movimiento">
                 <div class="panel-title">Registrar movimiento</div>
+                <div class="help">Usa esta accion para ajustes, ingresos extraordinarios o egresos manuales sin salir de la pantalla.</div>
                 <form method="POST" action="{{ route('caja.movimiento') }}" class="stack-14">
                     @csrf
+                    @if(($isAdmin ?? false) && $caja)
+                        <input type="hidden" name="caja_id" value="{{ $caja->id }}">
+                    @endif
                     <div class="grid grid-2">
                         <label class="field">
                             <span>Tipo *</span>
@@ -68,10 +136,14 @@
                 </form>
             </div>
 
-            <div class="card panel-soft">
+            <div class="card panel-soft" id="caja-arqueo">
                 <div class="panel-title">Cerrar caja y generar arqueo</div>
+                <div class="help">Hazlo solo cuando ya no vayas a seguir operando. El sistema dejara registro del saldo contado contra el saldo sistema.</div>
                 <form method="POST" action="{{ route('caja.cerrar') }}" class="stack-14">
                     @csrf
+                    @if(($isAdmin ?? false) && $caja)
+                        <input type="hidden" name="caja_id" value="{{ $caja->id }}">
+                    @endif
                     <label class="field">
                         <span>Saldo sistema</span>
                         <input type="text" value="Bs {{ number_format((float) $caja->saldo_actual, 2) }}" readonly>
@@ -154,6 +226,40 @@
         </div>
     @endif
 
+    @if(($isAdmin ?? false) && ($cajasAbiertas->count() ?? 0) > 0)
+        <div class="card panel-soft" style="margin-bottom:14px;">
+            <div class="panel-title">Cajas abiertas en el sistema</div>
+            <div class="table-wrap caja-index-table">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Caja</th>
+                            <th>Responsable</th>
+                            <th>Apertura</th>
+                            <th>Saldo actual</th>
+                            <th>Estado</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($cajasAbiertas as $cajaAbierta)
+                            <tr>
+                                <td>{{ $cajaAbierta->nombre }}</td>
+                                <td>{{ $cajaAbierta->usuario?->display_name ?? $cajaAbierta->usuario?->name ?? 'Sin responsable' }}</td>
+                                <td>{{ optional($cajaAbierta->abierta_at)->format('d/m/Y H:i') ?: '-' }}</td>
+                                <td>Bs {{ number_format((float) $cajaAbierta->saldo_actual, 2) }}</td>
+                                <td>{{ strtoupper((string) $cajaAbierta->estado) }}</td>
+                                <td>
+                                    <a class="btn" href="{{ route('caja.index', ['caja_id' => $cajaAbierta->id]) }}">Entrar</a>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    @endif
+
     <div class="card panel-soft">
         <div class="panel-title">Historial de cajas</div>
         <div class="table-wrap caja-index-table">
@@ -165,6 +271,9 @@
                         <th>Apertura</th>
                         <th>Cierre</th>
                         <th>Saldo final</th>
+                        @if(($isAdmin ?? false))
+                            <th>Acciones</th>
+                        @endif
                     </tr>
                 </thead>
                 <tbody>
@@ -175,10 +284,13 @@
                             <td>{{ optional($cajaItem->abierta_at)->format('d/m/Y H:i') ?: '-' }}</td>
                             <td>{{ optional($cajaItem->cerrada_at)->format('d/m/Y H:i') ?: '-' }}</td>
                             <td>Bs {{ number_format((float) $cajaItem->saldo_actual, 2) }}</td>
+                            @if(($isAdmin ?? false))
+                                <td><a class="btn" href="{{ route('caja.index', ['caja_id' => $cajaItem->id]) }}">Ver</a></td>
+                            @endif
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="5">No hay cajas registradas.</td>
+                            <td colspan="{{ ($isAdmin ?? false) ? 6 : 5 }}">No hay cajas registradas.</td>
                         </tr>
                     @endforelse
                 </tbody>

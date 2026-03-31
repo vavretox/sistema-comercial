@@ -36,7 +36,7 @@
     </div>
 
     <div class="grid grid-4">
-        <div class="card summary-card"><span class="help">SKUs con stock</span><strong>{{ number_format((int) $resumen['skus_con_stock']) }}</strong></div>
+        <div class="card summary-card"><span class="help">Codigos con stock</span><strong>{{ number_format((int) $resumen['skus_con_stock']) }}</strong></div>
         <div class="card summary-card"><span class="help">Unidades</span><strong>{{ number_format((float) $resumen['unidades'], 2) }}</strong></div>
         <div class="card summary-card"><span class="help">Valor a costo</span><strong>Bs {{ number_format((float) $resumen['valor_costo'], 2) }}</strong></div>
         <div class="card summary-card"><span class="help">Bajo minimo / Sobre maximo</span><strong>{{ number_format((int) $resumen['bajo_minimo']) }} / {{ number_format((int) $resumen['sobre_maximo']) }}</strong></div>
@@ -51,7 +51,7 @@
                     <tbody>
                         @forelse($productosCriticos as $fila)
                             <tr>
-                                <td>{{ $fila->producto }}<div class="help">{{ $fila->sku }}</div></td>
+                                <td>{{ $fila->producto }}<div class="help">{{ $fila->codigo ?? '-' }}</div></td>
                                 <td>{{ $fila->almacen ?: '-' }}</td>
                                 <td>{{ number_format((float) $fila->stock_actual, 2) }}</td>
                                 <td>{{ number_format((float) $fila->stock_minimo, 2) }}</td>
@@ -73,7 +73,7 @@
                     <tbody>
                         @forelse($proximosVencer as $lote)
                             <tr>
-                                <td>{{ $lote->producto?->nombre ?? '-' }}<div class="help">{{ $lote->producto?->sku ?? '-' }}</div></td>
+                                <td>{{ $lote->producto?->nombre ?? '-' }}<div class="help">{{ $lote->producto?->codigo ?? '-' }}</div></td>
                                 <td>{{ $lote->codigo ?: $lote->id }}</td>
                                 <td>{{ $lote->almacen?->nombre ?? '-' }}</td>
                                 <td>{{ optional($lote->fecha_vencimiento)->format('d/m/Y') }}</td>
@@ -96,7 +96,7 @@
                     <tbody>
                         @forelse($sinMovimiento as $fila)
                             <tr>
-                                <td>{{ $fila->nombre }}<div class="help">{{ $fila->sku }}</div></td>
+                                <td>{{ $fila->nombre }}<div class="help">{{ $fila->codigo ?? '-' }}</div></td>
                                 <td>{{ number_format((float) $fila->stock_total, 2) }}</td>
                                 <td>{{ $fila->ultima_fecha ? \Illuminate\Support\Carbon::parse($fila->ultima_fecha)->format('d/m/Y') : 'Sin movimiento' }}</td>
                             </tr>

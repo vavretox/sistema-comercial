@@ -18,6 +18,15 @@
         </div>
 
         <form method="GET" class="searchbar">
+            <div class="field">
+                <label>Caja</label>
+                <select name="caja_id">
+                    <option value="">Todas las cajas</option>
+                    @foreach($cajas as $caja)
+                        <option value="{{ $caja->id }}" @selected($cajaId === (int) $caja->id)>{{ $caja->nombre }}</option>
+                    @endforeach
+                </select>
+            </div>
             <div class="field"><label>Desde</label><input type="date" name="fecha_desde" value="{{ $fechaDesde }}"></div>
             <div class="field"><label>Hasta</label><input type="date" name="fecha_hasta" value="{{ $fechaHasta }}"></div>
             <div class="filter-actions">
@@ -25,6 +34,9 @@
                 <a class="btn" href="{{ route('reportes.caja') }}">Limpiar</a>
             </div>
         </form>
+        <div class="help" style="margin-top:10px;">
+            Este tablero resume movimientos y cobros por metodo. Incluye cobranzas normales, cobranzas de deuda manual y ventas al contado cuando el metodo fue registrado en la venta.
+        </div>
     </div>
 
     <div class="grid grid-4">

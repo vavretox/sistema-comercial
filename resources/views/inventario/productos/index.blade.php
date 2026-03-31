@@ -1,48 +1,179 @@
-﻿@extends('layouts.app')
+@extends('layouts.app')
 
 @section('content')
 <style>
 @media (max-width: 768px) {
     .productos-index-table table { min-width: 980px; }
 }
+.productos-toolbar {
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-start;
+    gap:16px;
+    flex-wrap:wrap;
+}
+.productos-toolbar-main,
+.productos-badges,
+.productos-list-head {
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    align-items:center;
+}
+.productos-toolbar-more {
+    position:relative;
+}
+.productos-toolbar-more summary {
+    list-style:none;
+    cursor:pointer;
+}
+.productos-toolbar-more summary::-webkit-details-marker {
+    display:none;
+}
+.productos-toolbar-panel {
+    position:absolute;
+    right:0;
+    top:calc(100% + 8px);
+    min-width:240px;
+    padding:12px;
+    border:1px solid var(--line);
+    border-radius:14px;
+    background:linear-gradient(180deg, var(--card-1), var(--card-2));
+    box-shadow:var(--shadow);
+    display:grid;
+    gap:8px;
+    z-index:20;
+}
+.productos-resumen {
+    display:grid;
+    grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));
+    gap:12px;
+    margin-bottom:14px;
+}
+.productos-resumen-card,
+.productos-filtros {
+    border:1px solid var(--line);
+    border-radius:16px;
+    background:linear-gradient(180deg, var(--card-1), var(--card-2));
+}
+.productos-resumen-card {
+    padding:14px;
+}
+.productos-resumen-card strong {
+    display:block;
+    margin-top:4px;
+    font-size:1.5rem;
+    line-height:1.1;
+}
+.productos-filtros {
+    padding:14px;
+    margin-bottom:14px;
+}
+.productos-filtros-head,
+.productos-list-head {
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:12px;
+    flex-wrap:wrap;
+}
+.productos-filtros-head {
+    margin-bottom:10px;
+}
+.productos-filtros-form {
+    display:grid;
+    grid-template-columns:minmax(260px, 2fr) minmax(180px, 1fr) auto auto;
+    gap:10px;
+}
+@media (max-width: 900px) {
+    .productos-filtros-form {
+        grid-template-columns:1fr;
+    }
+}
 </style>
+
 <div class="card">
     <div class="page-header">
         <div>
             <h1>Productos</h1>
-            <div class="page-subtitle">Gestion de catalogo de productos</div>
+            <div class="page-subtitle">Administra el catalogo de productos y sus datos principales.</div>
         </div>
-        <div class="actions">
-            <button type="button" class="btn" id="btn-open-import">Importar Excel</button>
-            <button type="button" class="btn" id="btn-open-export-xlsx">Exportar Excel</button>
-            <button type="button" class="btn" id="btn-open-export-pdf">Exportar PDF</button>
-            <a href="{{ route('inventario.productos.plantilla') }}" class="btn">Descargar plantilla</a>
-            <a href="{{ route('inventario.productos.create') }}" class="btn btn-primary">+ Nuevo producto</a>
+        <div class="productos-toolbar">
+            <div class="productos-toolbar-main">
+                <a href="{{ route('inventario.productos.create') }}" class="btn btn-primary">+ Nuevo producto</a>
+                <a href="{{ route('inventario.productos.plantilla') }}" class="btn">Plantilla</a>
+            </div>
+            <details class="productos-toolbar-more">
+                <summary class="btn">Mas acciones</summary>
+                <div class="productos-toolbar-panel">
+                    <button type="button" class="btn" id="btn-open-import">Importar Excel</button>
+                    <button type="button" class="btn" id="btn-open-export-xlsx">Exportar Excel</button>
+                    <button type="button" class="btn" id="btn-open-export-pdf">Exportar PDF</button>
+                </div>
+            </details>
         </div>
     </div>
 
-    <form method="GET" class="searchbar" style="margin-bottom: 14px;" id="productos-search-form">
-        <input type="text" name="q" id="productos-search-q" value="{{ $q }}" placeholder="Buscar por nombre, SKU o codigo barras" autocomplete="off" list="productos-search-datalist" data-suggest-url="{{ route('inventario.productos.sugerencias') }}">
-        <datalist id="productos-search-datalist"></datalist>
-        <select name="estado">
-            <option value="">Todos los estados</option>
-            <option value="activo" @selected($estado === 'activo')>Activo</option>
-            <option value="inactivo" @selected($estado === 'inactivo')>Inactivo</option>
-            <option value="descontinuado" @selected($estado === 'descontinuado')>Descontinuado</option>
-        </select>
-        <button class="btn" type="submit">Filtrar</button>
-        <a href="{{ route('inventario.productos.index') }}" class="btn">Limpiar</a>
-    </form>
+    <div class="productos-resumen">
+        <div class="productos-resumen-card">
+            <div class="help">Productos visibles</div>
+            <strong>{{ number_format((int) ($resumen['total'] ?? 0)) }}</strong>
+            <div class="help">Segun los filtros aplicados</div>
+        </div>
+        <div class="productos-resumen-card">
+            <div class="help">Activos</div>
+            <strong>{{ number_format((int) ($resumen['activos'] ?? 0)) }}</strong>
+            <div class="help">Listos para operar</div>
+        </div>
+        <div class="productos-resumen-card">
+            <div class="help">Stock bajo</div>
+            <strong>{{ number_format((int) ($resumen['stock_bajo'] ?? 0)) }}</strong>
+            <div class="help">En o por debajo del minimo</div>
+        </div>
+        <div class="productos-resumen-card">
+            <div class="help">Descontinuados</div>
+            <strong>{{ number_format((int) ($resumen['descontinuados'] ?? 0)) }}</strong>
+            <div class="help">Para limpiar el catalogo comercial</div>
+        </div>
+    </div>
+
+    <div class="productos-filtros">
+        <div class="productos-filtros-head">
+            <div>
+                <strong>Buscar y filtrar</strong>
+                <div class="help">Ubica productos por codigo, nombre o codigo de barras sin abrir mas pantallas.</div>
+            </div>
+            <div class="productos-badges">
+                <span class="badge badge-ok-soft">{{ $productos->total() }} resultados</span>
+                <span class="badge {{ $filtrosActivos->isEmpty() ? 'badge-off' : 'badge-warn' }}">
+                    {{ $filtrosActivos->isEmpty() ? 'Sin filtros activos' : $filtrosActivos->count() . ' filtros activos' }}
+                </span>
+            </div>
+        </div>
+
+        <form method="GET" class="productos-filtros-form" id="productos-search-form">
+            <input type="text" name="q" id="productos-search-q" value="{{ $q }}" placeholder="Buscar por nombre, codigo o codigo barras" autocomplete="off" list="productos-search-datalist" data-suggest-url="{{ route('inventario.productos.sugerencias') }}">
+            <datalist id="productos-search-datalist"></datalist>
+            <select name="estado">
+                <option value="">Todos los estados</option>
+                <option value="activo" @selected($estado === 'activo')>Activo</option>
+                <option value="inactivo" @selected($estado === 'inactivo')>Inactivo</option>
+                <option value="descontinuado" @selected($estado === 'descontinuado')>Descontinuado</option>
+            </select>
+            <button class="btn" type="submit">Aplicar</button>
+            <a href="{{ route('inventario.productos.index') }}" class="btn">Limpiar</a>
+        </form>
+    </div>
 
     @if(session('import_pending'))
         @php $pending = session('import_pending'); @endphp
         <div class="card" style="margin-bottom:12px; border:1px solid #fbbf24;">
-            <div><strong>Se encontraron {{ (int) ($pending['count'] ?? 0) }} registros con SKU ya existente.</strong></div>
+            <div><strong>Se encontraron {{ (int) ($pending['count'] ?? 0) }} registros con codigo ya existente.</strong></div>
             @if(!empty($pending['ejemplos']))
                 <div class="help" style="margin-top:6px;">
                     Ejemplos:
                     @foreach($pending['ejemplos'] as $e)
-                        <span>[L{{ $e['line'] ?? '?' }}: {{ $e['sku'] ?? '' }}]</span>
+                        <span>[L{{ $e['line'] ?? '?' }}: {{ $e['codigo'] ?? '' }}]</span>
                     @endforeach
                 </div>
             @endif
@@ -66,14 +197,25 @@
     @if($productos->count() === 0)
         <div class="help">No hay productos registrados.</div>
     @else
+        <div class="productos-list-head" style="margin-bottom:12px;">
+            <div>
+                <strong>Listado de productos</strong>
+                <div class="help">Revisa primero estado y stock; las acciones quedan al final de cada fila.</div>
+            </div>
+            <div class="productos-badges">
+                <span class="badge badge-ok-soft">Pagina {{ $productos->currentPage() }} de {{ $productos->lastPage() }}</span>
+                <span class="badge badge-ok-soft">{{ $productos->count() }} en esta pagina</span>
+            </div>
+        </div>
+
         <div class="table-wrap productos-index-table">
             <table>
                 <thead>
                     <tr>
                         <th>ID</th>
-                        <th>SKU</th>
+                        <th>Codigo</th>
                         <th>Producto</th>
-                        <th>Categoría</th>
+                        <th>Categoria</th>
                         <th>Unidad</th>
                         <th>Precios</th>
                         <th>Stock</th>
@@ -83,9 +225,15 @@
                 </thead>
                 <tbody>
                     @foreach($productos as $producto)
+                        @php
+                            $stockActual = (float) ($producto->stock_almacenes_sum_stock_actual ?? 0);
+                            $stockBadge = $stockActual <= (float) ($producto->stock_minimo ?? 0) ? 'badge-danger' : (((float) $producto->stock_maximo > 0 && $stockActual >= (float) $producto->stock_maximo) ? 'badge-warn' : 'badge-ok-soft');
+                            $stockLabel = $stockActual <= (float) ($producto->stock_minimo ?? 0) ? 'Bajo minimo' : ((((float) $producto->stock_maximo > 0) && $stockActual >= (float) $producto->stock_maximo) ? 'Sobre stock' : 'Normal');
+                            $estadoBadge = $producto->estado === 'activo' ? 'badge-ok' : ($producto->estado === 'descontinuado' ? 'badge-warn' : 'badge-off');
+                        @endphp
                         <tr>
                             <td>{{ $producto->id }}</td>
-                            <td>{{ $producto->sku }}</td>
+                            <td>{{ $producto->codigo }}</td>
                             <td>
                                 <div style="display:flex; align-items:center; gap:10px;">
                                     <div style="width:46px; height:46px; border-radius:10px; overflow:hidden; border:1px solid var(--line-soft); display:flex; align-items:center; justify-content:center; background:var(--card-2); flex:0 0 46px;">
@@ -97,18 +245,12 @@
                                     </div>
                                     <div>
                                         <div><strong>{{ $producto->nombre }}</strong></div>
-                                        <div class="help">{{ $producto->codigo_barras ?: 'Sin código barras' }}</div>
+                                        <div class="help">{{ $producto->codigo_barras ?: 'Sin codigo de barras' }}</div>
                                     </div>
                                 </div>
                             </td>
                             <td>{{ $producto->categoria->nombre ?? '-' }}</td>
                             <td>{{ $producto->unidadMedida->abreviatura ?? '-' }}</td>
-                            @php
-                                $stockActual = (float) ($producto->stock_almacenes_sum_stock_actual ?? 0);
-                                $stockBadge = $stockActual <= (float) ($producto->stock_minimo ?? 0) ? 'badge-danger' : (((float) $producto->stock_maximo > 0 && $stockActual >= (float) $producto->stock_maximo) ? 'badge-warn' : 'badge-ok-soft');
-                                $stockLabel = $stockActual <= (float) ($producto->stock_minimo ?? 0) ? 'Bajo minimo' : ((((float) $producto->stock_maximo > 0) && $stockActual >= (float) $producto->stock_maximo) ? 'Sobre stock' : 'Normal');
-                                $estadoBadge = $producto->estado === 'activo' ? 'badge-ok' : ($producto->estado === 'descontinuado' ? 'badge-warn' : 'badge-off');
-                            @endphp
                             <td>
                                 <div class="help">Compra: {{ number_format((float) $producto->precio_compra, 2) }}</div>
                                 <div class="help">Venta: {{ number_format((float) $producto->precio_venta_minorista, 2) }}</div>
@@ -195,7 +337,7 @@
             <input type="hidden" name="estado" value="{{ $estado }}">
             <div class="grid grid-3">
                 <label class="check-card"><input type="checkbox" name="columns[]" value="id"><span>ID</span></label>
-                <label class="check-card"><input type="checkbox" name="columns[]" value="sku" checked><span>SKU</span></label>
+                <label class="check-card"><input type="checkbox" name="columns[]" value="codigo" checked><span>Codigo</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="nombre" checked><span>Nombre</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="codigo_barras"><span>Codigo barras</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="categoria" checked><span>Categoria</span></label>
@@ -230,7 +372,7 @@
             <input type="hidden" name="estado" value="{{ $estado }}">
             <div class="grid grid-3">
                 <label class="check-card"><input type="checkbox" name="columns[]" value="id"><span>ID</span></label>
-                <label class="check-card"><input type="checkbox" name="columns[]" value="sku" checked><span>SKU</span></label>
+                <label class="check-card"><input type="checkbox" name="columns[]" value="codigo" checked><span>Codigo</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="nombre" checked><span>Nombre</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="codigo_barras"><span>Codigo barras</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="categoria" checked><span>Categoria</span></label>
@@ -299,9 +441,9 @@
         datalist.innerHTML = '';
         (items || []).forEach((item) => {
             const opt = document.createElement('option');
-            opt.value = item.nombre || item.sku || item.texto || '';
-            if (item.sku && item.nombre) {
-                opt.label = `${item.sku} - ${item.nombre}`;
+            opt.value = item.nombre || item.codigo || item.texto || '';
+            if (item.codigo && item.nombre) {
+                opt.label = `${item.codigo} - ${item.nombre}`;
             }
             datalist.appendChild(opt);
         });
@@ -326,7 +468,7 @@
             const data = await res.json();
             renderSuggestions(Array.isArray(data) ? data : []);
         } catch (_e) {
-            // Ignorar errores de red/cancelacion para no romper la UI.
+            // Ignorar errores de red o cancelacion para no romper la UI.
         }
     };
 
@@ -342,7 +484,6 @@
     });
 
     qInput?.addEventListener('change', () => {
-        // Si selecciona una coincidencia del datalist, aplica el filtro.
         form?.submit();
     });
 

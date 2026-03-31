@@ -86,7 +86,7 @@
         <tbody>
             @foreach($venta->detalles as $detalle)
                 <tr>
-                    <td>{{ $detalle->producto?->sku ?: ($detalle->producto?->codigo_barras ?: $detalle->producto_id) }}</td>
+                    <td>{{ $detalle->producto?->codigo ?: ($detalle->producto?->codigo_barras ?: $detalle->producto_id) }}</td>
                     <td>
                         {{ $detalle->producto?->nombre ?? 'Producto eliminado' }}
                         @if($detalle->es_bonificacion)

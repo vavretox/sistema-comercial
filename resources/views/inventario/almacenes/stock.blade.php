@@ -5,6 +5,64 @@
 @media (max-width: 768px) {
     .inventario-stock-table table { min-width: 1120px; }
 }
+.inventario-stock-summary {
+    display:grid;
+    grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));
+    gap:12px;
+    margin:0 0 14px;
+}
+.inventario-stock-summary .card {
+    padding:14px;
+}
+.inventario-stock-summary strong {
+    display:block;
+    margin-top:6px;
+    font-size:24px;
+}
+.inventario-stock-guide {
+    padding:14px 16px;
+    border:1px solid var(--line);
+    border-radius:14px;
+    background:linear-gradient(180deg, var(--card-1), var(--card-2));
+    margin-bottom:12px;
+}
+.page-actions-toolbar {
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-start;
+    gap:16px;
+    flex-wrap:wrap;
+}
+.page-actions-main {
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    align-items:center;
+}
+.page-actions-more {
+    position:relative;
+}
+.page-actions-more summary {
+    list-style:none;
+    cursor:pointer;
+}
+.page-actions-more summary::-webkit-details-marker {
+    display:none;
+}
+.page-actions-panel {
+    position:absolute;
+    right:0;
+    top:calc(100% + 8px);
+    min-width:240px;
+    padding:12px;
+    border:1px solid var(--line);
+    border-radius:14px;
+    background:linear-gradient(180deg, var(--card-1), var(--card-2));
+    box-shadow:var(--shadow);
+    display:grid;
+    gap:8px;
+    z-index:20;
+}
 </style>
 <div class="card">
     <div class="page-header">
@@ -12,17 +70,52 @@
             <h1>Inventario</h1>
             <div class="page-subtitle">Stock por almacen</div>
         </div>
-        <div class="actions">
-            <button type="button" class="btn" id="btn-open-import">Importar Excel</button>
-            <button type="button" class="btn" id="btn-open-export-xlsx">Exportar Excel</button>
-            <button type="button" class="btn" id="btn-open-export-pdf">Exportar PDF</button>
-            <a href="{{ route('inventario.stock.plantilla') }}" class="btn">Descargar plantilla</a>
-            <a class="btn" href="{{ route('inventario.almacenes.index') }}">Ver almacenes</a>
+        <div class="page-actions-toolbar">
+            <div class="page-actions-main">
+                <a class="btn" href="{{ route('inventario.almacenes.index') }}">Ver almacenes</a>
+            </div>
+            <details class="page-actions-more">
+                <summary class="btn">Mas acciones</summary>
+                <div class="page-actions-panel">
+                    <button type="button" class="btn" id="btn-open-import">Importar Excel</button>
+                    <button type="button" class="btn" id="btn-open-export-xlsx">Exportar Excel</button>
+                    <button type="button" class="btn" id="btn-open-export-pdf">Exportar PDF</button>
+                    <a href="{{ route('inventario.stock.plantilla') }}" class="btn">Descargar plantilla</a>
+                </div>
+            </details>
+        </div>
+    </div>
+
+    <div class="inventario-stock-summary">
+        <div class="card">
+            <div class="help">Almacen en foco</div>
+            <strong>{{ $almacenSeleccionado?->nombre ?? 'Sin almacen' }}</strong>
+            <div class="help">Vista actual del inventario</div>
+        </div>
+        <div class="card">
+            <div class="help">Productos visibles</div>
+            <strong>{{ number_format((int) ($resumen['productos_visibles'] ?? 0), 0, ',', '.') }}</strong>
+            <div class="help">Segun filtro y almacen</div>
+        </div>
+        <div class="card">
+            <div class="help">Con stock</div>
+            <strong>{{ number_format((int) ($resumen['con_stock'] ?? 0), 0, ',', '.') }}</strong>
+            <div class="help">Mayor a cero en este almacen</div>
+        </div>
+        <div class="card">
+            <div class="help">Stock total visible</div>
+            <strong>{{ number_format((float) ($resumen['stock_total'] ?? 0), 4) }}</strong>
+            <div class="help">Suma de stock actual en la pagina</div>
+        </div>
+        <div class="card">
+            <div class="help">Prox. a vencer</div>
+            <strong>{{ number_format((int) ($resumen['por_vencer'] ?? 0), 0, ',', '.') }}</strong>
+            <div class="help">Dentro de {{ $diasAlertaVencimiento }} dias</div>
         </div>
     </div>
 
     <form method="GET" class="searchbar" style="margin:12px 0;">
-        <input name="q" value="{{ $q }}" placeholder="Buscar producto / SKU / codigo">
+        <input name="q" value="{{ $q }}" placeholder="Buscar producto / codigo / codigo de barras">
         <select name="almacen_id">
             @forelse($almacenes as $almacen)
                 <option value="{{ $almacen->id }}" @selected((string) $almacenId === (string) $almacen->id)>{{ $almacen->nombre }}</option>
@@ -37,12 +130,19 @@
         <button class="btn">Filtrar</button>
     </form>
 
+    <div class="inventario-stock-guide">
+        <strong>Guia rapida</strong>
+        <div class="help" style="margin-top:6px;">
+            Primero elige el almacen, luego revisa stock actual, disponible y proximos vencimientos. La ultima columna sirve para ajustes puntuales; si necesitas cambios masivos, usa importar o exportar desde la parte superior.
+        </div>
+    </div>
+
     <div class="table-wrap inventario-stock-table">
         <table>
             <thead>
                 <tr>
                     <th>Almacen</th>
-                    <th>SKU</th>
+                    <th>Codigo</th>
                     <th>Producto</th>
                     <th>Categoria</th>
                     <th>Unidad</th>
@@ -66,7 +166,7 @@
                     @endphp
                     <tr>
                         <td>{{ $almacenSeleccionado?->nombre ?? '-' }}</td>
-                        <td>{{ $row->sku ?? '-' }}</td>
+                        <td>{{ $row->codigo ?? '-' }}</td>
                         <td>
                             <a href="{{ route('inventario.productos.show', $row) }}">{{ $row->nombre }}</a>
                         </td>
@@ -202,7 +302,7 @@
         <div class="mini-modal-head">
             <div>
                 <h3>Importar productos</h3>
-                <div class="help">Columnas: almacen_codigo, sku, nombre, stock_actual.</div>
+                <div class="help">Columnas: almacen_codigo, codigo, nombre, stock_actual.</div>
             </div>
         </div>
         <form method="POST" action="{{ route('inventario.stock.importar') }}" enctype="multipart/form-data" class="stack-14">
@@ -234,7 +334,7 @@
             <input type="hidden" name="solo_con_stock" value="{{ $soloConStock ? '1' : '0' }}">
             <div class="grid grid-3">
                 <label class="check-card"><input type="checkbox" name="columns[]" value="almacen" checked><span>Almacen</span></label>
-                <label class="check-card"><input type="checkbox" name="columns[]" value="sku" checked><span>SKU</span></label>
+                <label class="check-card"><input type="checkbox" name="columns[]" value="codigo" checked><span>Codigo</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="nombre" checked><span>Producto</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="categoria" checked><span>Categoria</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="unidad" checked><span>Unidad</span></label>
@@ -265,7 +365,7 @@
             <input type="hidden" name="solo_con_stock" value="{{ $soloConStock ? '1' : '0' }}">
             <div class="grid grid-3">
                 <label class="check-card"><input type="checkbox" name="columns[]" value="almacen" checked><span>Almacen</span></label>
-                <label class="check-card"><input type="checkbox" name="columns[]" value="sku" checked><span>SKU</span></label>
+                <label class="check-card"><input type="checkbox" name="columns[]" value="codigo" checked><span>Codigo</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="nombre" checked><span>Producto</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="categoria" checked><span>Categoria</span></label>
                 <label class="check-card"><input type="checkbox" name="columns[]" value="unidad" checked><span>Unidad</span></label>
@@ -384,4 +484,5 @@
 })();
 </script>
 @endsection
+
 

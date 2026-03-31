@@ -10,6 +10,25 @@ use Illuminate\Support\Facades\DB;
 
 class CajaService
 {
+    public function asegurarCajaAbiertaParaUsuario(?int $userId): ?Caja
+    {
+        if (! $userId) {
+            return null;
+        }
+
+        $caja = $this->cajaActivaParaUsuario($userId);
+        if ($caja) {
+            return $caja;
+        }
+
+        $user = User::query()->find($userId);
+        if (! $user) {
+            return null;
+        }
+
+        return $this->abrirCaja($user, 0, null);
+    }
+
     public function cajaActivaParaUsuario(?int $userId): ?Caja
     {
         return Caja::query()

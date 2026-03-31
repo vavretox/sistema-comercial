@@ -5,9 +5,24 @@
   <div class="page-header">
     <div>
       <h1 style="margin:0;">Preparacion de Pedidos</h1>
-      <div class="page-subtitle">El seguimiento ya esta habilitado. La carga operativa de nuevos pedidos aun se canaliza desde ventas y ruta.</div>
+      <div class="page-subtitle">Este modulo ya sirve para seguimiento y control. La creacion operativa sigue centralizada en ventas y ruta movil.</div>
     </div>
     <a class="btn" href="{{ route('pedidos.pedidos.index') }}">Volver a pedidos</a>
+  </div>
+
+  <div class="grid grid-3" style="margin-bottom:14px;">
+    <div class="card panel-soft">
+      <div class="panel-title">1. Registrar venta</div>
+      <div class="help">El pedido nace desde ventas o ruta movil, donde ya se captura cliente, productos y total.</div>
+    </div>
+    <div class="card panel-soft">
+      <div class="panel-title">2. Dar seguimiento</div>
+      <div class="help">Luego el pedido se controla aqui: pendiente, asignado, en ruta, entregado o cobrado.</div>
+    </div>
+    <div class="card panel-soft">
+      <div class="panel-title">3. Ver ruta</div>
+      <div class="help">Si ya tiene distribuidor, puedes entrar a la vista por ruta y ver la carga operativa real.</div>
+    </div>
   </div>
 
   <div class="grid grid-2">

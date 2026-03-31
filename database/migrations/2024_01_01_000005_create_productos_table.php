@@ -10,7 +10,7 @@ return new class extends Migration
     {
         Schema::create('productos', function (Blueprint $table) {
             $table->id();
-            $table->string('sku')->unique();
+            $table->string('codigo')->unique();
             $table->string('codigo_barras')->nullable()->unique();
             $table->string('nombre');
             $table->foreignId('categoria_id')->constrained('categorias');

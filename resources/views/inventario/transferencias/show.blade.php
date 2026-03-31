@@ -39,7 +39,7 @@
                     <tr>
                         <td>{{ optional($m->fecha)->format('Y-m-d H:i') }}</td>
                         <td>{{ $m->almacen?->nombre ?? '-' }}</td>
-                        <td>{{ $m->producto?->sku ?? '-' }} - {{ $m->producto?->nombre ?? '-' }}</td>
+                        <td>{{ $m->producto?->codigo ?? '-' }} - {{ $m->producto?->nombre ?? '-' }}</td>
                         <td>{{ (float) $m->cantidad < 0 ? 'Descuento en origen' : 'Ingreso en destino' }}</td>
                         <td>{{ number_format((float) $m->cantidad, 4) }}</td>
                         <td>{{ number_format((float) $m->stock_anterior, 4) }}</td>
@@ -54,3 +54,4 @@
     </div>
 </div>
 @endsection
+
